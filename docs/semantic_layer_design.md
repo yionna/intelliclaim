@@ -8,9 +8,11 @@ diagnosis-ranking override are recorded in [business_rules.md](business_rules.md
 [README](../README.md) describes current usage and deliberate limits. The design
 review below is retained as the historical proposal and independent SQL reference;
 its statements that implementation/approval are pending describe that prior round.
-The LLM loop and final agent evaluation remain unimplemented. No parser dependency
-was added: the guard uses the installed DuckDB SQL-to-JSON parser, validates its
-tree and emits SQL with explicit safe source projections.
+The LLM loop is implemented in [agent.py](../agent.py) with configured HTTP
+transport, bounded tools and result-ledger validation. Live-model verification
+is pending credentials; the final agent evaluation remains Round 006 work. No
+parser dependency was added: the guard uses the installed DuckDB SQL-to-JSON
+parser, validates its tree and emits SQL with explicit safe source projections.
 
 ## Purpose and boundaries
 

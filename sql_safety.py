@@ -30,6 +30,27 @@ TYPES = frozenset("""
 """.split())
 RELATIONS = {"BASE_TABLE", "SUBQUERY", "JOIN", "EMPTY", "EXPRESSION_LIST", "TABLE_FUNCTION"}
 NODES = {"SELECT_NODE", "SET_OPERATION_NODE"}
+AGGREGATES = {"count", "count_star", "sum", "avg", "min", "max", "median", "stddev_samp",
+              "stddev_pop", "variance", "quantile_cont", "quantile_disc"}
+
+
+def _has_aggregate(expression):
+    if not isinstance(expression, (dict, list)):
+        return False
+    if isinstance(expression, list):
+        return any(_has_aggregate(child) for child in expression)
+    if expression.get("class") in {"SUBQUERY", "WINDOW"}:
+        return False
+    if expression.get("class") == "FUNCTION" and expression.get("function_name", "").casefold() in AGGREGATES:
+        return True
+    return any(_has_aggregate(child) for child in expression.values())
+
+
+def _aggregate_output(node):
+    if node.get("type") == "SET_OPERATION_NODE":
+        return _aggregate_output(node["left"]) and _aggregate_output(node["right"])
+    return node.get("type") == "SELECT_NODE" and (
+        bool(node.get("group_expressions")) or any(_has_aggregate(x) for x in node.get("select_list", [])))
 
 
 def _objects(value):
@@ -77,7 +98,7 @@ def _cte_references(value, scope=frozenset()):
     return references
 
 
-def compile_sql(con, sql):
+def compile_sql(con, sql, *, aggregate_only=False):
     """Validate before binding and project source columns before executing the query.
 
     The emitted SQL is what is executed and traced. The safe source projection is
@@ -87,6 +108,8 @@ def compile_sql(con, sql):
     if not isinstance(sql, str) or not sql.strip():
         raise SQLSafetyError("SQL must be a nonempty string.")
     parsed = _parse(con, sql)
+    if aggregate_only and not _aggregate_output(parsed["statements"][0]["node"]):
+        raise SQLSafetyError("Agent custom SQL must return aggregates, not raw records; use GROUP BY or aggregate expressions.")
     cte_references = _cte_references(parsed)
     objects = list(_objects(parsed))
     cte_names = {

@@ -9,8 +9,10 @@ supersede the pending-review language in the historical review below, especially
 D09's clarification-first recommendation. Explicit assignment rules still prevail.
 Current code lives in [semantic_layer.py](../semantic_layer.py),
 [business_rules.py](../business_rules.py) and [sql_tool.py](../sql_tool.py).
-See [README](../README.md) for implemented scope and limitations; no LLM agent is
-implemented. The original review below records the rationale and alternatives.
+See [README](../README.md) for implemented scope and limitations. The LLM tool
+loop is implemented; live-model verification and the final evaluation are still
+pending configuration and Round 006. The original review below records the
+rationale and alternatives.
 
 ## Authority and scope
 

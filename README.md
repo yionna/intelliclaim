@@ -1,8 +1,10 @@
 # IntelliClaim
 
-Data access, guarded SQL and deterministic reporting helpers are implemented.
-The LLM agent in `run_agent.py` remains the original placeholder. This is not yet
-a completed agent submission or its required final evaluation.
+The LLM-driven tool loop, shared SQL safety and deterministic reporting helpers
+are implemented. The final evaluation runner belongs to Round 006 and is not
+implemented yet. Live-model answer quality has not been verified: no credentials
+were available during implementation. Mocked integration/HTTP tests are identified
+separately below.
 
 Use Python 3.12 and the existing uv environment:
 
@@ -17,6 +19,53 @@ in Git. CLAIMS_DB is required and must identify an existing local file. SQL outp
 preserves the assignment's `{ok, columns, rows}` or `{ok, error}` contract.
 Optional TRACE_FILE receives JSONL tool-call/result events. Rejected SQL is
 redacted, and execution errors omit SQL snippets and source values.
+
+## Run the agent
+
+Copy `.env.example` to a private `.env`, supply a model name and API key, then
+export its variables (the application does not implicitly load dotenv files):
+
+```bash
+cp .env.example .env
+# Edit .env with your own model/endpoint/credentials before continuing.
+set -a
+. ./.env
+set +a
+uv run python run_agent.py --question "How many drugs are in the drug table?" --as-of 2026-11-30
+```
+
+The date is supplied per invocation; it is never taken from the system clock.
+The two CLI interfaces and contract schemas are unchanged. Missing configuration,
+API failure or exhausted limits produce an honest `unanswerable` JSON object,
+not a fabricated analytical answer. No API credentials appear in traces/errors.
+
+MODEL_BASE_URL must identify an HTTPS `/v1`-style Chat Completions base endpoint.
+MODEL_NAME is mandatory; no model is hard-coded. The standard-library client
+sends native function tools, `max_completion_tokens`, `stream=false` and
+`store=false`. Choose a model/server supporting those Chat Completions fields;
+models requiring a different API protocol are not supported by this adapter.
+MODEL_TEMPERATURE is omitted unless explicitly configured. The configured
+provider may still retain data under its policies; `store=false` is not a general
+retention guarantee. Model calls receive the question, safe schema and bounded
+analytical results, not API credentials or diagnosis-note values.
+
+A local open-weight model may be served through any already available compatible
+tool-calling server; point MODEL_BASE_URL at its loopback `/v1` URL and set its
+served MODEL_NAME. HTTP/keyless endpoints are allowed only on loopback. This
+repository does not install or bundle a model server. Redirects are refused.
+
+The model dynamically chooses among `get_catalogue`, `report_claims`,
+`provider_inventory`, `diagnosis_ranking`, `run_sql` and `final_answer`. It can
+inspect results and issue further queries. There are no question classifiers or
+predefined question-to-SQL mappings. The prompt distills HUMANS.md and the approved
+rules without including fixed EDA answers.
+
+Finalization accepts only executed result identifiers; code attaches immutable
+tables, actual SQL and mandatory semantic assumptions. Money rounds after SQL
+aggregation. Answer cell references are resolved in code, and unsupported digit
+figures/spelled English quantities are rejected for correction. These checks
+establish cell-level support, not a proof of natural-language interpretation,
+ranking assertions, every language's number words or correct question scope.
 
 The SQL subset supports SELECT, CTEs, joins, grouping, windows, UNION and common
 allowlisted analytical functions. It uses DuckDB's
@@ -49,14 +98,20 @@ catalogue = get_catalogue()
 ```
 
 Reports return `columns`, `rows`, replayable executed `sql`, and `assumptions`.
-Money retains calculation precision here; the future final-answer layer should
-round presentation totals without changing aggregation or hiding reconciliation
-differences. Native totals require `native_currency="<code>"` and restrict claims
+Money retains calculation precision here; the agent's final ledger rounds money
+for presentation without changing SQL calculations and states possible displayed
+group-rounding differences. Native totals require `native_currency="<code>"` and restrict claims
 to that currency; whole-portfolio conversion into an arbitrary target currency
 is not provided. Diagnoses count distinct claims and explicitly disclose overlap.
 Quality conflicts raise DataQualityError rather than returning a partial total.
-These helpers enforce reporting conventions; arbitrary raw SQL can still compute
-semantically incorrect measures despite satisfying the security guard.
+These helpers enforce reporting conventions. Agent custom SQL additionally must
+produce aggregates; plain transaction-row dumps are rejected. This structural
+check is data minimization, not formal anonymization. Custom aggregates can still
+be analytically wrong despite satisfying SQL safety. Latest selection, joins,
+conversion, unknown handling and fan-out remain model-guided for custom SQL;
+returned assumptions disclose that distinction. Prefer semantic tools whenever
+they support the requested measure. Mocked prompt-injection tests verify denied
+capabilities, not universal live-model resistance to malicious database labels.
 
 Monthly zero filling supports one monthly series or `("month", "country")` with
 explicit `countries`. Other grouped reports return observed groups. Historical
@@ -69,7 +124,16 @@ uv run python -m unittest discover -s tests -v
 ```
 
 To also compare the supplied database against independent handwritten SQL, set
-CLAIMS_TEST_AS_OF to its specified reference date and run the same command.
+CLAIMS_TEST_AS_OF to its specified reference date and run the same command:
+
+```bash
+CLAIMS_TEST_AS_OF=2026-11-30 uv run python -m unittest discover -s tests -v
+```
+
+Tests use scripted model responses, synthetic data and a local loopback HTTP
+fixture, not a real hosted model. The loopback tests require permission to bind
+an unprivileged local port. A mocked-HTTP contract-checker test drives the actual
+CLI as a subprocess; it is not evidence of real LLM reasoning.
 Without that date the seven supplied-data comparisons are explicitly skipped;
 the synthetic suite still runs. SQL oracle definitions are in
 [tests/oracles.sql](tests/oracles.sql); this is not a final agent pass-rate report.
@@ -80,6 +144,31 @@ The original contract checker can also run:
 uv run python check_contract.py --db "$CLAIMS_DB"
 ```
 
-Its agent-trace warning is expected until the agent is implemented. Do not mistake
-passing SQL/JSON contract checks for working natural-language answers. Query
-timeouts/result-size caps remain future resource safeguards, not current claims.
+Without model configuration it can still pass JSON/SQL plumbing checks while
+the agent returns `unanswerable`. Do not mistake that for successful LLM execution.
+With valid configuration it invokes the actual provider; this incurs your API
+usage and sends only the question, safe metadata and analytical tool results.
+
+## Runtime limits and remaining scope
+
+- Agent: twelve model turns by default, at most eight tool calls per response and
+  forty-eight per request; default overall deadline 110 seconds, configurable up
+  to 115. API waits/retries consume the same budget. MODEL_TIMEOUT_SECONDS limits
+  each attempt; rate limits/transient server failures get at most two retries.
+- SQL: ten seconds per execution, at most 500 result rows / 128 KB serialized
+  result, 64 KB input SQL (16 KB for agent-generated custom SQL). Exceeding a cap
+  yields an error, never a silently truncated analytical answer.
+- DuckDB: 512 MB buffer memory, two threads, expression-depth limit, temporary
+  spilling disabled. The buffer limit is not a strict whole-process RSS cap.
+- A main-thread POSIX timer supplements deadline checks; SQL uses connection
+  interruption and HTTP uses bounded waits. An abandoned HTTP I/O thread is a
+  daemon and can linger until the underlying operation finishes. Non-POSIX or
+  background-thread callers lack the POSIX watchdog. These are practical limits,
+  not an OS-enforced CPU/RSS sandbox.
+- User/model messages and API bodies are not logged. Safe SQL and bounded results
+  may appear in TRACE_FILE; keep it private and out of Git. Each call starts with
+  a fresh conversation, tool router and result ledger.
+
+No final evaluation score is reported. Round 006 should test the actual chosen
+model against independent gold SQL and question variations; model-guided custom
+SQL and prose correctness need particular attention.

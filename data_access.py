@@ -44,6 +44,9 @@ def open_readonly():
             "allow_community_extensions": False,
             "allow_persistent_secrets": False,
             "python_enable_replacements": False,
+            "memory_limit": "512MB",
+            "threads": 2,
+            "max_expression_depth": 100,
         })
     except duckdb.Error:
         raise DataAccessError("Cannot open CLAIMS_DB read-only.") from None
@@ -69,6 +72,7 @@ def open_readonly():
         ).fetchall()
         if macros:
             raise DataAccessError("Stored functions/macros are not supported in the supplied database.")
+        con.execute("SET max_temp_directory_size='0B'")
         con.execute("SET lock_configuration=true")
         yield con
     finally:
