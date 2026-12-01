@@ -25,4 +25,5 @@ traces/
 # macOS
 .DS_Store
 
-AGENTS.md
+# Internal AI development records
+docs/devlog
