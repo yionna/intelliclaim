@@ -14,7 +14,7 @@ Prioritise correctness, reliability, security, interpretability and reproducibil
 - Preserve compatibility with the existing CLI and submission contract.
 - Prefer deterministic logic over LLM reasoning where appropriate.
 - Do not introduce features outside the requested scope without approval.
-- Do not silently resolve ambiguous requirements. State assumptions or request clarification.
+- State assumptions for reversible, low-risk decisions within the authorised scope. Request clarification for material ambiguities affecting business rules, security, architecture or assignment compliance.
 - Do not modify unrelated files or perform unsolicited refactoring.
 
 ## 3. Development workflow
@@ -68,6 +68,37 @@ Read-only inspections and discussions do not require a development log.
 ### Required log structure
 
 # Round NNN: Task title
+
+## Human-friendly review summary
+
+Place this section immediately after the round title, before the detailed technical record. It must be understandable without reading the remaining sections or other generated files. Aim for 250–400 words; use plain English and explain unfamiliar technical concepts with concrete examples where helpful.
+
+### In a nutshell
+
+In three to five sentences, explain what was accomplished, why it matters and the main takeaway.
+
+### Key findings or changes
+
+For each significant finding or change, explain what happened, why it matters and what action (if any) the human should take. Include meaningful numerical evidence where available. Prefer a short table when comparing several findings. Use a simple Mermaid diagram only when it materially improves understanding.
+
+### Decisions requiring human review
+
+| Decision | Recommended approach | Reason | Blocking? |
+|---|---|---|---|
+
+Include only material decisions requiring human judgement. Recommend an approach, explain its consequences and distinguish blocking decisions from non-blocking assumptions. If none require intervention, explicitly state this.
+
+### Validation at a glance
+
+Summarise actual test results, failures, what has been verified and what remains unverified. Distinguish successful execution from demonstrated correctness. Highlight significant limitations and risks.
+
+### What to do next
+
+Recommend the next development step and identify the specific files or sections worth reviewing. Distinguish essential review from optional reference material. Do not proceed to the next round automatically.
+
+---
+
+The following sections constitute the detailed technical and audit record. Preserve their required content even when the summary above is sufficient for routine human review.
 
 ## Objective
 
@@ -137,6 +168,8 @@ Describe logical follow-up tasks without implementing them automatically.
 ### Development log rules
 
 - Generate the log after implementation and validation.
+- Put the human-friendly review summary first, followed by the complete systematic record in the same file. Do not create a separate summary file unless requested.
+- Prioritise working, tested code over additional planning documentation unless the task explicitly requests a design review.
 - Base the log on actual changes, not the initial implementation plan.
 - Distinguish changes made during the current round from pre-existing uncommitted changes.
 - Use relative file paths.
@@ -249,10 +282,12 @@ Prefer an understandable solution over a sophisticated solution that the human d
 
 At the end of each implementation round, provide:
 
-1. A brief summary of completed work.
+1. The human-friendly review summary from the development log, reproduced in the terminal response (or condensed further without omitting blockers).
 2. The path to the generated development log.
 3. Validation results.
 4. Remaining issues or decisions requiring human review.
+
+Keep the terminal response concise; avoid repeating information already included in the summary. Proceed autonomously with reversible, low-risk decisions within the approved round, but retain all existing approval requirements and scope boundaries.
 
 Do not automatically proceed to the next implementation round.
 
