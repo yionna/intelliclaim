@@ -1,0 +1,28 @@
+# Assessment materials
+*.pdf
+*.duckdb
+*.duckdb.wal
+csv/
+starter/
+
+# Environment and secrets
+.venv/
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Runtime outputs
+*.jsonl
+logs/
+traces/
+
+# macOS
+.DS_Store
+
+AGENTS.md
