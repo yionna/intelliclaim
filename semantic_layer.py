@@ -1,8 +1,8 @@
-"""Deterministic claims queries for future tools; this module does not call an LLM."""
+"""Deterministic claims queries and execution metadata; no LLM calls."""
 
 from business_rules import (
     BASE_ASSUMPTIONS, DOCTOR_KEY, LATEST, LOOKUP_KEY, STATUS, DataQualityError,
-    reference_date, reporting_window, sql_literal,
+    reference_date, report_context, reporting_window, sql_literal,
 )
 from contract import trace
 from data_access import SAFE_COLUMNS, safe_column_types
@@ -14,13 +14,14 @@ def _zero(session, sql, message):
         raise DataQualityError(message)
 
 
-def _claims(session):
+def _claims(session, *, require_visit_date=True):
     _zero(session, "SELECT count(*) FROM claim WHERE claim_id IS NULL OR loaded_at IS NULL",
           "NULL claim identity or load timestamp prevents reliable version selection.")
     _zero(session, f"WITH {LATEST} SELECT count(*) FROM (SELECT claim_id FROM latest GROUP BY claim_id HAVING count(*)>1)",
           "Conflicting latest versions prevent an unambiguous claim report.")
-    _zero(session, f"WITH {LATEST} SELECT count(*) FROM latest WHERE visit_date IS NULL",
-          "A selected claim has no visit date; a complete dated report is unavailable.")
+    if require_visit_date:
+        _zero(session, f"WITH {LATEST} SELECT count(*) FROM latest WHERE visit_date IS NULL",
+              "A selected claim has no visit date; a complete dated report is unavailable.")
 
 
 def _dimension(session, table, key):
@@ -47,9 +48,27 @@ DRUG_CTE = """drug_by_claim AS (
 )"""
 
 
-def _result(session, sql, assumptions):
+def _result(session, sql, assumptions, evidence=None):
     result = session.execute(sql)
-    return {**result, "sql": [session.statements[-1]], "assumptions": assumptions}
+    return {**result, "sql": [session.statements[-1]], "assumptions": assumptions,
+            "evidence": evidence or {}}
+
+
+def _evidence(scope, measures, groups=(), currency="SGD", methods=()):
+    """Only deterministic helper code grants domain meaning, never model aliases."""
+    definitions = {
+        "claim_count": ("count", "claims", "Claim count"),
+        "claims": ("count", "claims", "Distinct claim diagnosis memberships"),
+        "net_amount": ("money", currency, "Net claim amount"),
+        "average_claim_size": ("money", currency, "Average claim size"),
+        "drug_cost": ("money", currency, "Drug cost"),
+        "drug_quantity": ("quantity", "drug units", "Drug quantity"),
+        "drug_line_count": ("count", "drug lines", "Drug line count"),
+        "providers": ("count", "providers", "Provider count"),
+    }
+    return {"scope": scope, "groups": list(groups), "methods": list(methods),
+            "columns": {m: dict(zip(("kind", "unit", "label"), definitions[m])) | {"metric": m}
+                        for m in measures}}
 
 
 def _integers(values):
@@ -70,11 +89,12 @@ class ClaimsAnalytics:
     def report(self, *, dimensions=(), measures=("claim_count", "net_amount"),
                period=None, months=None, status="approved", countries=None,
                diagnosis_ids=None, drug_ids=None, native_currency=None,
-               top=None, include_unknown=True):
+               top=None, include_unknown=True, temporal_scope="historical",
+               start_date=None, end_date=None):
         """Aggregate selected claims. Non-SGD native totals require an explicit filter.
 
         Returned columns/rows are data, not a final natural-language agent answer.
-        SQL and assumptions are supplied for the future final-answer tool.
+        SQL, assumptions and typed metadata are supplied to the result ledger.
         """
         dimensions, measures = tuple(dimensions), tuple(measures)
         allowed_dimensions = {"month", "country", "provider", "specialty", "provider_type", "region", "visit_type"}
@@ -86,7 +106,9 @@ class ClaimsAnalytics:
             raise ValueError("Unsupported claim status definition.")
         if top is not None and (type(top) is not int or top < 1 or not dimensions):
             raise ValueError("top requires dimensions and a positive integer.")
-        start, end = reporting_window(self.as_of, period, months)
+        scope = report_context(self.as_of, status=status, period=period, months=months,
+                               temporal_scope=temporal_scope, start_date=start_date, end_date=end_date)
+        start, end = scope["start"], scope["end_exclusive"]
         countries = tuple(countries) if countries is not None else None
         if countries is not None and (not countries or any(not isinstance(x, str) or not x.strip() for x in countries)):
             raise ValueError("countries must be a nonempty sequence of country codes.")
@@ -94,6 +116,10 @@ class ClaimsAnalytics:
             raise ValueError("native_currency must be an explicit nonempty currency code.")
         diagnosis_ids, drug_ids = _integers(diagnosis_ids), _integers(drug_ids)
         assumptions = list(BASE_ASSUMPTIONS)
+        if temporal_scope == "inventory":
+            assumptions[1] = "Database inventory covers all visit dates, including future or undated visits; status is selected separately."
+        elif start_date is not None:
+            assumptions[1] = "The explicit visit-date window is inclusive at both supplied dates and is not intersected with the historical cutoff."
         assumptions.append("Approved means approval present and void absent, regardless of rejection." if status == "approved"
                            else "Rejected means rejection timestamp present, including approved or voided overlaps." if status == "rejected"
                            else f"Explicit {status} status scope replaces the approved-only default.")
@@ -102,7 +128,7 @@ class ClaimsAnalytics:
         if not include_unknown:
             assumptions.append("Unknown dimension groups are excluded from this requested breakdown/ranking.")
         with sql_session() as session:
-            _claims(session)
+            _claims(session, require_visit_date=temporal_scope != "inventory")
             ctes, joins = [LATEST], []
             need_provider = bool(set(dimensions) & {"country", "provider", "provider_type", "region"}) or countries is not None
             if need_provider:
@@ -148,7 +174,9 @@ class ClaimsAnalytics:
             if need_drugs:
                 selected.extend(f"coalesce(b.{field},0) AS {field}" for field in
                                 ("drug_cost", "drug_quantity", "drug_line_count", "bad_cost", "bad_qty"))
-            where = [STATUS[status], f"c.visit_date<DATE {sql_literal(end)}"]
+            where = [STATUS[status]]
+            if end:
+                where.append(f"c.visit_date<DATE {sql_literal(end)}")
             if start:
                 where.append(f"c.visit_date>=DATE {sql_literal(start)}")
             if countries is not None:
@@ -214,7 +242,14 @@ class ClaimsAnalytics:
                 assumptions.append("Top N uses the first requested measure; equal values use stable group keys for deterministic ordering.")
             elif groups:
                 query += " ORDER BY " + ",".join(groups)
-            return _result(session, query, assumptions)
+            scope.update(currency=native_currency or "SGD", countries=list(countries) if countries else None,
+                         diagnosis_filter=diagnosis_ids, drug_filter=drug_ids,
+                         top=top, include_unknown=include_unknown, grain="latest claim")
+            methods = ["latest_version", "preserve_unknown" if include_unknown else "exclude_unknown"]
+            if not native_currency and set(measures) & {"net_amount", "average_claim_size", "drug_cost"}:
+                methods.append("per_row_fx")
+            return _result(session, query, assumptions,
+                           _evidence(scope, measures, groups, native_currency or "SGD", methods))
 
     def provider_inventory(self):
         """Catalogue entity count, including unused providers, independent of claims."""
@@ -225,7 +260,9 @@ class ClaimsAnalytics:
                            "coalesce(l.descr,'Unknown') AS provider_type,count(*) AS providers FROM safe_provider p "
                            "LEFT JOIN typed_lookup l ON l.type='PROVIDER_TYPE' AND l.code=cast(p.type AS VARCHAR) "
                            "GROUP BY p.type,l.descr ORDER BY p.type",
-                           ["Count provider entities, including unused providers; do not restrict by claim status/date."])
+                           ["Count provider entities, including unused providers; do not restrict by claim status/date."],
+                           _evidence({"temporal_scope": "inventory", "status": "all", "grain": "provider"},
+                                     ("providers",), ("type_code", "provider_type"), methods=("provider_inventory",)))
 
     def diagnosis_ranking(self, *, period=None, months=None, top=10, include_unknown=True):
         if type(top) is not int or top < 1:
@@ -254,7 +291,11 @@ class ClaimsAnalytics:
             ]
             if not include_unknown:
                 assumptions.append("Unknown diagnosis references are excluded from the ranking.")
-            return _result(session, query, assumptions)
+            scope = report_context(self.as_of, period=period, months=months)
+            scope.update(grain="distinct claim per diagnosis", top=top, include_unknown=include_unknown)
+            return _result(session, query, assumptions,
+                           _evidence(scope, ("claims",), ("diagnosis_code", "diagnosis"),
+                                     methods=("latest_version", "overlapping_diagnoses")))
 
 
 def get_catalogue():

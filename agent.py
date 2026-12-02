@@ -30,6 +30,13 @@ MANDATORY ANALYTICAL GUIDANCE (HUMANS.md and approved business rules):
 - All date windows use visit_date and the supplied reference date, never the clock.
   Last month/N months are complete prior calendar months; last quarter is the
   complete prior calendar quarter. Undated historical reports exclude future visits.
+- Today/yesterday and every relative date use ONLY the reference date below.
+  Explicit database-wide claim inventory uses temporal_scope="inventory" and
+  status="all" when all dates/statuses are requested. Status and time are separate;
+  ordinary reports stay approved/historical. Clarify materially ambiguous inventory
+  wording; do not clarify an explicit all-dates/all-statuses request unnecessarily.
+  Explicit start_date/end_date are inclusive visit dates, mutually exclusive with
+  relative periods/inventory, and can include future dates without a hidden cutoff.
 - Claim counts, amounts, averages and visits default to approved: approved_on is
   present AND voided_on absent. Rejection does not negate approval. A rejected
   question overrides the approved default; fallback is rejected_on present,
@@ -62,14 +69,21 @@ MANDATORY ANALYTICAL GUIDANCE (HUMANS.md and approved business rules):
 
 FINAL RESPONSE: use final_answer, not a free-text assistant response. It takes
 result_ids; application code attaches immutable executed tables, SQL and required
-assumptions. Use concise prose. Ground figures with {{r1:0:claim_count}} cell
-references, or exactly matching displayed cell numbers; do not spell quantities
+assumptions. Prefer facts=[{"result_id":"r1","row":0,"column":"claim_count"}]
+and a brief answer such as "The executed result follows." Code renders the metric,
+unit, group and scope. Use assumptions=[] unless adding a material assumption;
+the ledger automatically attaches required methodology and disclosures. Existing
+{{r1:0:claim_count}} references support simple typed sentences; use
+{{context:reference_date}} for the request date. A money cell is never a claim
+count, nor a query date the reference date. Match each metric/unit/group/period;
+unknown custom columns have no inferred business meaning. Do not spell quantities
 out. Never supply fabricated tables/SQL/result identifiers. Money is rounded in
 the displayed ledger AFTER calculation. A result with no rows can be answered
 honestly as no matching data. Non-answer statuses use empty result_ids and no
-numerical assertions; ask scope questions without inventing quantities. Recover
+analytical assertions; legitimate contextual dates are allowed. Recover
 from validation/tool errors by correcting calls; never disguise a failed tool as
-evidence. Use only question-relevant tables and keep assumptions explicit.
+evidence. At most two repairs follow the first invalid final call. Use structured
+facts if conservative prose is rejected. Use only question-relevant tables.
 """
 
 
@@ -96,6 +110,7 @@ def _arguments(text):
 
 def answer_question(question, as_of, *, client=None, max_steps=None, timeout=None):
     """Client injection is for deterministic tests; the CLI uses configured HTTP."""
+    stage = "startup"
     try:
         today = reference_date(as_of)
         if not isinstance(question, str) or not question.strip() or len(question) > 16_000:
@@ -116,14 +131,23 @@ def answer_question(question, as_of, *, client=None, max_steps=None, timeout=Non
         tools = AgentTools(today, deadline)
         messages = [{"role": "system", "content": GUIDANCE + "\nReference date: " + today.isoformat()},
                     {"role": "user", "content": question}]
-        total_calls = 0
+        total_calls, invalid_finals = 0, 0
         trace("tool_result", name="agent_start", content={"ready": True})
         with request_limits(Limits(deadline=deadline)):
             for _ in range(steps):
                 remaining(deadline)
                 if len(to_json(messages).encode()) > 300_000:
                     return failure("Conversation size limit reached before a validated answer was available.")
-                message = client.complete(messages, TOOLS, deadline)
+                stage = "model_initial" if total_calls == 0 else "model_final_repair" if invalid_finals else "model_after_tool"
+                trace("tool_call", name="model_request", args={"stage": stage})
+                try:
+                    message = client.complete(messages, TOOLS, deadline)
+                except (ModelError, DeadlineExceeded):
+                    trace("tool_result", name="model_request", content={"stage": stage, "ok": False,
+                          "diagnostics": getattr(client, "last_diagnostics", {})})
+                    raise
+                trace("tool_result", name="model_request", content={"stage": stage, "ok": True,
+                      "diagnostics": getattr(client, "last_diagnostics", {})})
                 if not isinstance(message, dict):
                     return failure("The model returned an invalid tool response.")
                 calls = message.get("tool_calls")
@@ -146,6 +170,7 @@ def answer_question(question, as_of, *, client=None, max_steps=None, timeout=Non
                 for call in normalized:
                     total_calls += 1
                     name = call["function"]["name"]
+                    stage = "final_validation" if name == "final_answer" else "tool_execution"
                     try:
                         arguments = _arguments(call["function"]["arguments"])
                     except (ValueError, TypeError, RecursionError):
@@ -156,11 +181,17 @@ def answer_question(question, as_of, *, client=None, max_steps=None, timeout=Non
                         success, result = tools.call(name, arguments)
                     if name == "final_answer" and success:
                         return result
+                    if name == "final_answer":
+                        invalid_finals += 1
+                        if invalid_finals >= 3:
+                            trace("tool_call", name="final_recovery", args={"invalid_attempts": invalid_finals})
+                            trace("tool_result", name="final_recovery", content={"ok": False, "reason": "repair_limit"})
+                            return failure("Final-answer repair limit reached before a validated answer was available.")
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": to_json(result)})
         return failure("Iteration limit reached before a validated answer was available.")
     except (ModelError, DeadlineExceeded) as error:
         trace("tool_call", name="agent_runtime", args={})
-        trace("tool_result", name="agent_runtime", content={"error": str(error)})
+        trace("tool_result", name="agent_runtime", content={"error": str(error), "stage": stage})
         return failure(str(error))
     except (ValueError, TypeError):
         return failure("The reference date, configuration or model response was invalid.")

@@ -129,6 +129,11 @@ def compile_sql(con, sql, *, aggregate_only=False):
             raise SQLSafetyError("Unsupported query type (including recursive queries).")
         if cls == "COLUMN_REF":
             names = [name.casefold() for name in obj["column_names"]]
+            # DuckDB binds these bare identifiers to its wall clock even though
+            # the parser does not classify them as functions. Never substitute
+            # machine time for the request's analytical reference date.
+            if len(names) == 1 and names[0] in {"current_date", "current_time", "current_timestamp", "localtime", "localtimestamp"}:
+                raise SQLSafetyError("System-clock expressions are prohibited; use the supplied reference date explicitly.")
             if "diagnosis_note" in names:
                 raise SQLSafetyError("Access to the sensitive column is prohibited.")
             if names[-1] in aliases:

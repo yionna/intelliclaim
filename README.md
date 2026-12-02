@@ -2,8 +2,8 @@
 
 The LLM-driven tool loop, shared SQL safety and deterministic reporting helpers
 are implemented. The final evaluation runner belongs to Round 006 and is not
-implemented yet. Live-model answer quality has not been verified: no credentials
-were available during implementation. Mocked integration/HTTP tests are identified
+implemented yet. Live-model answer quality has not been verified by the implementation
+tests; authenticated testing is performed separately by the human. Mocked integration/HTTP tests are identified
 separately below.
 
 Use Python 3.12 and the existing uv environment:
@@ -22,15 +22,12 @@ redacted, and execution errors omit SQL snippets and source values.
 
 ## Run the agent
 
-Copy `.env.example` to a private `.env`, supply a model name and API key, then
-export its variables (the application does not implicitly load dotenv files):
+Export your existing external model configuration in your own shell. Keep actual
+credentials outside this workspace; `.env.example` documents variable names only.
+The application does not implicitly load dotenv files. Once configured:
 
 ```bash
-cp .env.example .env
-# Edit .env with your own model/endpoint/credentials before continuing.
-set -a
-. ./.env
-set +a
+export CLAIMS_DB="$PWD/claims.duckdb"
 uv run python run_agent.py --question "How many drugs are in the drug table?" --as-of 2026-11-30
 ```
 
@@ -53,8 +50,8 @@ Groq's [Chat Completions reference](https://console.groq.com/docs/api-reference)
 marks `store` unsupported, while documenting the token limit, function tools and
 `tool_choice="auto"`. If your endpoint rejects this optional field, explicitly
 set `MODEL_SEND_STORE=false` in your private configuration to omit it. The default
-continues to send `store=false`; there is no provider-specific branch, automatic
-parameter removal, or change to tools, safety validation or retries. Omitting a
+continues to send `store=false`; omission is explicit, with no automatic
+parameter removal or change to tool schemas. Omitting a
 parameter does not establish any provider's retention policy.
 
 HTTP failures now expose allowlisted provider error codes/types, a recognized
@@ -78,11 +75,29 @@ predefined question-to-SQL mappings. The prompt distills HUMANS.md and the appro
 rules without including fixed EDA answers.
 
 Finalization accepts only executed result identifiers; code attaches immutable
-tables, actual SQL and mandatory semantic assumptions. Money rounds after SQL
-aggregation. Answer cell references are resolved in code, and unsupported digit
-figures/spelled English quantities are rejected for correction. These checks
-establish cell-level support, not a proof of natural-language interpretation,
-ranking assertions, every language's number words or correct question scope.
+tables, actual SQL and mandatory semantic assumptions. Model-facing results contain
+cells and typed metadata, while the ledger and local traces retain full provenance.
+Money rounds after SQL aggregation. The preferred internal final-tool form is:
+
+```json
+{"status":"answered","answer":"The executed result follows.","result_ids":["r1"],"assumptions":[],"facts":[{"result_id":"r1","row":0,"column":"claim_count"}]}
+```
+
+Code renders facts with metric labels, units, groups and report scope. Existing
+`{{r1:0:claim_count}}` references and simple typed count/money sentences remain
+supported. `{{context:reference_date}}`, `{{context:today}}` and
+`{{context:yesterday}}` use only the request date. Complete ISO and common English
+dates, including ordinal days, are checked against their date role. Missing years,
+invalid dates, wrong metrics/units/groups and unsupported numerical prose trigger
+structured validation errors; use `facts` for richer wording. Request dates are
+context, never a source for an analytical quantity. Methodological assumptions are
+attached automatically and need not be repeated by the model.
+
+Custom SQL aliases do not establish business meaning. An exact executed simple
+table `count(*)` can be identified as a stored-row inventory; other custom results
+use generic quoted column captions and retain the business-rule compliance
+disclosure. These controls cover conservative factual forms, not arbitrary prose,
+ranking claims, all languages or correct interpretation of every question.
 
 The SQL subset supports SELECT, CTEs, joins, grouping, windows, UNION and common
 allowlisted analytical functions. It uses DuckDB's
@@ -90,7 +105,9 @@ allowlisted analytical functions. It uses DuckDB's
 not keyword matching. Sources are rewritten to explicit safe-column projections;
 the diagnosis note is unavailable to executed queries. Unknown constructs,
 external functions, recursive queries, stored macros and sensitive dependencies
-are rejected. Connections are read-only with external access/extension loading
+are rejected. Bare system-clock identifiers such as `CURRENT_DATE` and
+`CURRENT_TIMESTAMP` are also rejected; custom SQL must use the supplied reference
+date explicitly. Connections are read-only with external access/extension loading
 disabled and configuration locked, following DuckDB's
 [security controls](https://duckdb.org/docs/stable/operations_manual/securing_duckdb/overview).
 This deliberately limited subset is not a claim to support arbitrary DuckDB SQL.
@@ -112,9 +129,24 @@ providers = reports.report(
 diagnoses = reports.diagnosis_ranking()
 inventory = reports.provider_inventory()
 catalogue = get_catalogue()
+all_claim_ids = reports.report(
+    measures=("claim_count",), temporal_scope="inventory", status="all",
+)
+explicit_window = reports.report(
+    measures=("claim_count",), start_date="2028-04-01", end_date="2028-04-30",
+)  # Dates here are examples; both bounds are inclusive.
 ```
 
-Reports return `columns`, `rows`, replayable executed `sql`, and `assumptions`.
+Reports return `columns`, `rows`, replayable executed `sql`, `assumptions`, and
+internal `evidence` metadata. Ordinary reports remain approved and historical.
+`temporal_scope="inventory"` removes the visit-date cutoff but does not change
+status; request `status="all"` explicitly for all statuses. Explicit start/end dates
+cannot be combined with inventory or relative periods and are not intersected
+with a historical cutoff. All modes preserve latest-version selection across loads.
+Ambiguous inventory questions should clarify scope; explicit requests need no
+additional clarification. Physical stored version counts use SQL row counts,
+not the latest-claim helper. Inventory identity counts permit undated visits;
+historical reports still reject missing visit dates.
 Money retains calculation precision here; the agent's final ledger rounds money
 for presentation without changing SQL calculations and states possible displayed
 group-rounding differences. Native totals require `native_currency="<code>"` and restrict claims
@@ -166,12 +198,31 @@ the agent returns `unanswerable`. Do not mistake that for successful LLM executi
 With valid configuration it invokes the actual provider; this incurs your API
 usage and sends only the question, safe metadata and analytical tool results.
 
+For a reproducible offline check that explicitly overrides inherited model settings
+with a keyless loopback mock and runs that same checker:
+
+```bash
+.venv/bin/python -B tests/offline_contract.py --db claims.duckdb --as-of 2026-11-30
+CLAIMS_DB="$PWD/claims.duckdb" CLAIMS_TEST_AS_OF=2026-11-30 \
+  .venv/bin/python -B -m unittest discover -s tests -p 'test_evidence.py' -v
+```
+
+The second command includes the permanent Round 005.3 regression matrix plus
+scope, type/role attribution, recovery and cooldown tests. Dates are test inputs.
+
 ## Runtime limits and remaining scope
 
 - Agent: twelve model turns by default, at most eight tool calls per response and
   forty-eight per request; default overall deadline 110 seconds, configurable up
   to 115. API waits/retries consume the same budget. MODEL_TIMEOUT_SECONDS limits
   each attempt; rate limits/transient server failures get at most two retries.
+  At most two final-answer repairs follow the first invalid attempt, across the
+  whole call; adding results does not reset the cap. Exhaustion is `unanswerable`.
+- Transport: valid `Retry-After` seconds/HTTP dates are respected. Documented Groq
+  reset durations are used only for an exhausted quota; request headers describe
+  daily requests, not RPM. A delay that cannot fit the remaining deadline stops
+  the call. Missing 429 hints use bounded two/four-second backoff plus jitter.
+  HTTP 400 is not retried. The intermittent `tool_use_failed` cause remains unresolved.
 - SQL: ten seconds per execution, at most 500 result rows / 128 KB serialized
   result, 64 KB input SQL (16 KB for agent-generated custom SQL). Exceeding a cap
   yields an error, never a silently truncated analytical answer.
@@ -182,8 +233,9 @@ usage and sends only the question, safe metadata and analytical tool results.
   daemon and can linger until the underlying operation finishes. Non-POSIX or
   background-thread callers lack the POSIX watchdog. These are practical limits,
   not an OS-enforced CPU/RSS sandbox.
-- User/model messages and API bodies are not logged. Safe SQL and bounded results
-  may appear in TRACE_FILE; keep it private and out of Git. Each call starts with
+- Raw user/model messages and API bodies are not logged. Safe SQL, bounded results,
+  validated final output, issue codes, failure stage, allowlisted finish reason and
+  integer token usage may appear in TRACE_FILE; keep it private and out of Git. Each call starts with
   a fresh conversation, tool router and result ledger.
 
 No final evaluation score is reported. Round 006 should test the actual chosen

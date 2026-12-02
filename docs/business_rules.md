@@ -14,6 +14,16 @@ loop is implemented; live-model verification and the final evaluation are still
 pending configuration and Round 006. The original review below records the
 rationale and alternatives.
 
+Round 005.4 explicitly approves inventory scope: ordinary reports retain approved
+status and historical visit-date bounds; `temporal_scope="inventory"` removes time
+restrictions independently of status. All-date/all-status identity inventory needs
+`status="all"`; ambiguous wording requests clarification. Explicit inclusive visit
+date bounds can include future visits without a hidden historical cutoff. Latest
+selection remains across all supplied loads. Inventory identity counts allow an
+undated visit, while dated reports keep the existing missing-date safeguard.
+Request dates, window boundaries, SQL dates, metric units/groups and executed
+methods are separate evidence roles; custom SQL aliases cannot grant domain meaning.
+
 ## Authority and scope
 
 This review reconciles the original local assignment PDF with

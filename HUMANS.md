@@ -144,7 +144,7 @@
         HTTP status: 200
     {"id":"chatcmpl-2982747b-e3b7-436f-b039-9b0965ae1258","object":"chat.completion","created":1796188469,"model":"openai/gpt-oss-120b","choices":[{"index":0,"message":{"role":"assistant","content":"OK","reasoning":"We need to reply \"OK\". Must obey policy: safe. No issues."},"logprobs":null,"finish_reason":"stop"}],"usage":{"queue_time":0.382873524,"prompt_tokens":74,"prompt_time":0.014385924,"completion_tokens":27,"completion_time":0.058004875,"total_tokens":101,"total_time":0.072390799,"completion_tokens_details":{"reasoning_tokens":17}},"usage_breakdown":null,"system_fingerprint":"fp_c868cf1eaa","x_groq":{"id":"req_01m8tjsy6gev0s9zg9f31fz6ag","seed":663078058},"service_tier":"on_demand"}
     ```
-    3. After 005.1
+3. After 005.1
     - Error: 400 (bad request)
     ```
     uv run python run_agent.py \
@@ -157,11 +157,41 @@
 
     - Potential cause
 
-| Possible issue | Likelihood |
-| --- | --- |
-| Unsupported request parameters | High |
-| Incompatible tool-calling configuration  | High |
-| Invalid tool definition schema | Possible |
-| Invalid conversation message structure | Possible |
-| API key or endpoint | Unlikely |
+    | Possible issue | Likelihood |
+    | --- | --- |
+    | Unsupported request parameters | High |
+    | Incompatible tool-calling configuration  | High |
+    | Invalid tool definition schema | Possible |
+    | Invalid conversation message structure | Possible |
+    | API key or endpoint | Unlikely |
 
+4. After 005.2
+
+    - Error: grok pass succeeded, answer rejected by answer_validation.py because it mistook the datetime like 2026 as a numeric output.
+    
+    ```
+    MODEL_SEND_STORE=false MODEL_MAX_OUTPUT_TOKENS=2048 TRACE_FILE=/tmp/intelliclaim-test3.jsonl uv run python run_agent.py --question "How many distinct claims are in the database?" --as-of 2026-11-30
+    ```
+    
+    returns
+
+    ```
+    {"status": "unanswerable", "answer": "Model API request failed (HTTP 429; code=rate_limit_exceeded). Provider reported a context or rate limit.", "tables": [], "sql": [], "assumptions": []}
+    ```
+
+    then
+
+    ```
+    tail -n 5 /tmp/intelliclaim-test3.jsonl
+    ```
+    
+    returns
+
+    ```
+    {"type": "tool_result", "name": "final_answer", "content": {"error": "Every numerical figure must match an attached executed table cell; use cell references or query the missing figure.", "error_type": "AnswerError", "result_registered": false}}
+    {"type": "tool_call", "name": "final_answer", "args": {"fields": ["answer", "assumptions", "result_ids", "status"]}}
+    {"type": "tool_result", "name": "final_answer", "content": {"error": "Every numerical figure must match an attached executed table cell; use cell references or query the missing figure.", "error_type": "AnswerError", "result_registered": false}}
+    {"type": "tool_call", "name": "agent_runtime", "args": {}}
+    {"type": "tool_result", "name": "agent_runtime", "content": {"error": "Model API request failed (HTTP 429; code=rate_limit_exceeded). Provider reported a context or rate limit."}}
+    ```
+    **Solution: type-aware answer grounding**: validate different types of factual assertions against their corresponding sources of truth, rather than treating every number as a SQL-derived statistic.

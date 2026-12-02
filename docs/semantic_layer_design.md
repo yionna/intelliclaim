@@ -14,6 +14,15 @@ is pending credentials; the final agent evaluation remains Round 006 work. No
 parser dependency was added: the guard uses the installed DuckDB SQL-to-JSON
 parser, validates its tree and emits SQL with explicit safe source projections.
 
+Round 005.4 adds execution metadata and typed evidence to the existing ledger,
+application-rendered factual clauses, role-aware date normalization and bounded
+final-answer repair. Inventory time scope and status remain independent; ordinary
+reports retain their existing defaults. Explicit date bounds are inclusive.
+Model-facing tool responses are compact; full SQL/tables/assumptions remain in the
+ledger and traces. See README for current internal tool forms and operational
+cooldown handling. The historical proposal below does not override these approved
+implementation details.
+
 ## Purpose and boundaries
 
 This is a proposed lightweight SQL/Python design for human review. It is not a

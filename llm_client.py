@@ -1,11 +1,14 @@
 """Small configurable Chat Completions transport; no SDK or implicit credentials."""
 
 from dataclasses import dataclass, field
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 import json
 import math
 import os
 import queue
 import re
+import random
 import threading
 import time
 from urllib import error, parse, request
@@ -20,11 +23,12 @@ class ModelError(ValueError):
 class ModelHTTPError(ModelError):
     """Only allowlisted provider metadata and application-authored descriptions."""
 
-    def __init__(self, status, *, provider_code=None, provider_type=None, parameter=None, description=None):
+    def __init__(self, status, *, provider_code=None, provider_type=None, parameter=None, description=None, retry_after=None):
         self.status = status
         self.provider_code = provider_code
         self.provider_type = provider_type
         self.parameter = parameter
+        self.retry_after = retry_after
         parts = [f"HTTP {status}"]
         for name, value in (("code", provider_code), ("type", provider_type), ("parameter", parameter)):
             if value:
@@ -48,21 +52,58 @@ REQUEST_FIELDS = frozenset({"model", "messages", "tools", "tool_choice", "max_co
 ERROR_BODY_LIMIT = 16_384
 
 
+def _cooldown(exception):
+    """Keep parsed seconds only. Never retain/echo arbitrary header values."""
+    if exception.code not in {429, 500, 502, 503, 504}:
+        return None
+    def header(name):
+        headers = exception.headers or {}
+        value = headers.get(name) or headers.get(name.title())
+        return value.strip() if isinstance(value, str) and len(value) <= 128 else ""
+    value = header("retry-after")
+    if value:
+        if re.fullmatch(r"\d+(?:\.\d+)?", value):
+            return min(float(value), 31_536_000)
+        try:
+            timestamp = parsedate_to_datetime(value)
+            if timestamp.tzinfo is not None:
+                return max(0, min(timestamp.astimezone(timezone.utc).timestamp()-time.time(), 31_536_000))
+        except (ValueError, TypeError, OverflowError):
+            pass
+    # These duration headers have documented Groq semantics. Requests are DAILY,
+    # tokens are per minute; only use a reset for a demonstrably exhausted quota.
+    if parse.urlsplit(exception.url).hostname != "api.groq.com":
+        return None
+    delays = []
+    for dimension in ("tokens", "requests"):
+        if header("x-ratelimit-remaining-"+dimension) != "0":
+            continue
+        duration = header("x-ratelimit-reset-"+dimension)
+        match = re.fullmatch(r"(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(?:(\d+(?:\.\d+)?)s)?", duration)
+        if match and any(match.groups()):
+            delays.append(min(sum(float(v or 0)*scale for v, scale in zip(match.groups(), (3600, 60, 1))), 31_536_000))
+    return max(delays) if delays else None
+
+
 def _safe_http_error(exception, *, read_body=True):
     code = kind = parameter = None
     description = None
     try:
+        retry_after = _cooldown(exception)
+    except (ValueError, TypeError, AttributeError, OverflowError, OSError):
+        retry_after = None  # Unusable hints cannot bypass retry/deadline caps.
+    try:
         if not read_body:
-            return ModelHTTPError(exception.code)
+            return ModelHTTPError(exception.code, retry_after=retry_after)
         body = exception.read(ERROR_BODY_LIMIT+1)
         if not body:
-            return ModelHTTPError(exception.code)
+            return ModelHTTPError(exception.code, retry_after=retry_after)
         if len(body) > ERROR_BODY_LIMIT:
-            return ModelHTTPError(exception.code, description="Provider error details exceeded the diagnostic size limit and were withheld.")
+            return ModelHTTPError(exception.code, retry_after=retry_after, description="Provider error details exceeded the diagnostic size limit and were withheld.")
         document = json.loads(body)
         details = document.get("error") if isinstance(document, dict) else None
         if not isinstance(details, dict):
-            return ModelHTTPError(exception.code)
+            return ModelHTTPError(exception.code, retry_after=retry_after)
         value = details.get("code")
         code = value if isinstance(value, str) and value in ERROR_CODES else None
         value = details.get("type")
@@ -106,7 +147,7 @@ def _safe_http_error(exception, *, read_body=True):
         except Exception:
             pass  # Cleanup cannot replace the sanitized failure with raw provider/I/O details.
     return ModelHTTPError(exception.code, provider_code=code, provider_type=kind,
-                          parameter=parameter, description=description)
+                          parameter=parameter, description=description, retry_after=retry_after)
 
 
 @dataclass(frozen=True)
@@ -159,6 +200,7 @@ class _NoRedirect(request.HTTPRedirectHandler):
 class ChatClient:
     def __init__(self, config):
         self.config = config
+        self.last_diagnostics = {}
 
     def _post(self, payload, timeout):
         headers = {"Content-Type": "application/json",
@@ -195,6 +237,7 @@ class ChatClient:
         return value
 
     def complete(self, messages, tools, deadline):
+        self.last_diagnostics = {}
         payload = {"model": self.config.model, "messages": messages, "tools": tools,
                    "tool_choice": "auto", "max_completion_tokens": self.config.max_tokens,
                    "stream": False}
@@ -203,18 +246,31 @@ class ChatClient:
         if self.config.temperature is not None:
             payload["temperature"] = self.config.temperature
         for attempt in range(self.config.retries+1):
+            self.last_diagnostics["attempts"] = attempt+1
+            delay = 0.25 * (2**attempt)
             try:
                 response = self._bounded_post(payload, min(self.config.timeout, remaining(deadline)))
                 remaining(deadline)
                 message = response["choices"][0]["message"]
                 if not isinstance(message, dict):
                     raise ValueError
+                finish = response["choices"][0].get("finish_reason")
+                if finish in {"stop", "length", "tool_calls", "function_call", "content_filter"}:
+                    self.last_diagnostics["finish_reason"] = finish
+                usage = response.get("usage")
+                if isinstance(usage, dict):
+                    self.last_diagnostics["usage"] = {k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+                                                       if type(usage.get(k)) is int and 0 <= usage[k] <= 10**9}
                 return message
             except (ModelHTTPError, error.HTTPError) as exception:
                 diagnostic = exception if isinstance(exception, ModelHTTPError) else _safe_http_error(exception, read_body=False)
                 retry = diagnostic.status in {429, 500, 502, 503, 504}
+                self.last_diagnostics["http_status"] = diagnostic.status
                 if not retry or attempt == self.config.retries:
                     raise diagnostic from None
+                delay = diagnostic.retry_after
+                if delay is None:
+                    delay = (2 * (2**attempt) + random.uniform(0, 0.25)) if diagnostic.status == 429 else 0.25 * (2**attempt)
             except DeadlineExceeded:
                 raise
             except ModelError:
@@ -224,5 +280,8 @@ class ChatClient:
                     raise ModelError("The model endpoint could not be reached within its timeout.") from None
             except (ValueError, KeyError, IndexError, TypeError):
                 raise ModelError("The model endpoint returned an invalid response.") from None
-            time.sleep(min(0.25 * (2**attempt), remaining(deadline)))
+            if delay + min(1, self.config.timeout) >= remaining(deadline):
+                raise ModelError("Provider cooldown or retry delay cannot fit within the execution deadline.")
+            self.last_diagnostics["retry_delay_seconds"] = delay
+            time.sleep(delay)
         raise ModelError("The model request failed.")

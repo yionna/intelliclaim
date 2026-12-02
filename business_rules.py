@@ -48,6 +48,33 @@ def reporting_window(as_of, period=None, months=None):
     raise ValueError("Unsupported reporting period.")
 
 
+def report_context(as_of, *, status="approved", period=None, months=None,
+                   temporal_scope="historical", start_date=None, end_date=None):
+    """Execution metadata; explicit end_date is inclusive. Scope never changes status."""
+    today = reference_date(as_of)
+    if temporal_scope not in {"historical", "inventory"}:
+        raise ValueError("Unsupported temporal scope.")
+    if temporal_scope == "inventory":
+        if period is not None or months is not None or start_date is not None or end_date is not None:
+            raise ValueError("Inventory cannot also specify a reporting window.")
+        start = end = None
+    elif start_date is not None or end_date is not None:
+        if start_date is None or end_date is None or period is not None or months is not None:
+            raise ValueError("Explicit windows need both dates and no relative period.")
+        start, last = reference_date(start_date), reference_date(end_date)
+        if last < start:
+            raise ValueError("The reporting window ends before it starts.")
+        end = last + timedelta(days=1)
+        temporal_scope = "explicit_window"
+    else:
+        start, end = reporting_window(today, period, months)
+    return {"reference_date": today.isoformat(), "temporal_scope": temporal_scope,
+            "status": status, "period": period, "months": months,
+            "start": start.isoformat() if start else None,
+            "end_exclusive": end.isoformat() if end else None,
+            "end_inclusive": (end-timedelta(days=1)).isoformat() if end else None}
+
+
 def sql_literal(value):
     """For generated SQL only; never interpolate caller-supplied SQL identifiers."""
     return "'" + str(value).replace("'", "''") + "'"

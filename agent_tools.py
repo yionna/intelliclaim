@@ -1,5 +1,7 @@
 """Tool schemas and dispatch over the existing guarded deterministic layers."""
 
+import re
+
 from answer_validation import AnswerError, MONEY_COLUMNS, ResultLedger
 from business_rules import DataQualityError
 from contract import trace
@@ -24,11 +26,14 @@ def _tool(name, description, properties, required=()):
 
 TOOLS = [
     _tool("get_catalogue", "Get safe live schema/types and analytical grains. No samples or sensitive column.", {}),
-    _tool("report_claims", "Preferred claim analytics: deterministic latest versions, approval, windows, SGD, safe joins, unknown groups and child filtering. Top N sorts by the FIRST requested measure. native_currency explicitly restricts the population; it is not portfolio FX conversion.", {
+    _tool("report_claims", "Preferred claim analytics: latest before filters, approved/historical defaults, SGD and safe joins. temporal_scope=inventory removes date restrictions; status stays separate (use all only when requested). Explicit start_date/end_date are inclusive and exclude relative periods. Top N uses the FIRST measure. native_currency restricts population, not portfolio FX.", {
         **WINDOW,
         "dimensions": {"type": "array", "maxItems": 5, "items": {"type": "string", "enum": ["month", "country", "provider", "specialty", "provider_type", "region", "visit_type"]}},
         "measures": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "string", "enum": ["claim_count", "net_amount", "average_claim_size", "drug_cost", "drug_quantity", "drug_line_count"]}},
         "status": {"type": "string", "enum": ["approved", "rejected", "voided", "all"]},
+        "temporal_scope": {"type": "string", "enum": ["historical", "inventory"]},
+        "start_date": {"type": "string", "maxLength": 10},
+        "end_date": {"type": "string", "maxLength": 10},
         "countries": {"type": "array", "items": {"type": "string", "maxLength": 32}, "minItems": 1, "maxItems": 30},
         "diagnosis_ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 100},
         "drug_ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 100},
@@ -44,11 +49,15 @@ TOOLS = [
         "sql": {"type": "string", "minLength": 1, "maxLength": 16_000},
         "assumptions": {**STRINGS, "minItems": 1}, "money_columns": STRINGS,
     }, ("sql", "assumptions")),
-    _tool("final_answer", "Finalize using executed result_ids. The application supplies tables and actual SQL. Answer numerical figures must match displayed table cells. Prefer {{r1:0:claim_count}} cell references; do not spell quantities out. Non-answer statuses attach no result_ids. Never claim numerical support from catalogue or failed tools.", {
+    _tool("final_answer", "Finalize using executed result_ids. Prefer optional facts descriptors: code renders metric/unit/group/scope. Keep answer concise and assumptions empty unless additional. Existing cell references and {{context:reference_date}} support conservative prose. Non-answer statuses attach no results/facts. Tables and SQL come from the ledger.", {
         "status": {"type": "string", "enum": ["answered", "clarify", "declined", "unanswerable"]},
         "answer": {"type": "string", "minLength": 1, "maxLength": 4000},
         "result_ids": {"type": "array", "items": {"type": "string"}, "maxItems": 10},
         "assumptions": STRINGS,
+        "facts": {"type": "array", "maxItems": 20, "items": {"type": "object",
+                  "properties": {"result_id": {"type": "string"}, "row": {"type": "integer", "minimum": 0},
+                                 "column": {"type": "string"}},
+                  "required": ["result_id", "row", "column"], "additionalProperties": False}},
     }, ("status", "answer", "result_ids", "assumptions")),
 ]
 SCHEMAS = {item["function"]["name"]: item["function"]["parameters"] for item in TOOLS}
@@ -86,7 +95,7 @@ class AgentTools:
     def __init__(self, as_of, deadline):
         self.analytics = ClaimsAnalytics(as_of)
         self.deadline = deadline
-        self.ledger = ResultLedger()
+        self.ledger = ResultLedger(as_of)
 
     def call(self, name, arguments):
         remaining(self.deadline)
@@ -105,8 +114,19 @@ class AgentTools:
             elif name == "run_sql":
                 with sql_session() as session:
                     data = session.execute(arguments["sql"], aggregate_only=True)
-                    data.update(sql=[session.statements[-1]], assumptions=arguments["assumptions"] + [
+                    data.update(sql=[session.statements[-1]], model_assumptions=arguments["assumptions"], assumptions=[
                         "Custom aggregate SQL was model-generated; SQL safety does not mechanically prove analytical business-rule compliance."])
+                # Recognize only an executed, exact simple row-count shape. Aliases
+                # alone never grant domain meaning; all other custom values stay generic.
+                count = re.fullmatch(r"\s*SELECT\s+count\s*\(\s*\*\s*\)\s+AS\s+(\w+)\s+FROM\s+(?:main\.)?(drug|provider|doctor|claim)\s*;?\s*",
+                                     arguments["sql"], re.I)
+                if count:
+                    column, table = count[1], count[2].lower()
+                    data["evidence"] = {"scope": {"temporal_scope": "inventory", "status": "all", "grain": "stored row"},
+                        "columns": {column: {"kind": "count", "metric": table+"_rows",
+                            "unit": table+"s" if table != "claim" else "stored versions",
+                            "label": "Stored "+table+" rows"}}, "groups": [], "methods": ["stored_rows"]}
+                    data["assumptions"].append("All stored rows of the selected table count; this is not a latest-version business measure.")
                 result = self.ledger.add(data, arguments.get("money_columns", []))
             else:
                 function = {"report_claims": self.analytics.report,
@@ -115,10 +135,13 @@ class AgentTools:
                 data = function(**arguments)
                 result = self.ledger.add(data, [column for column in data["columns"] if column in MONEY_COLUMNS])
             remaining(self.deadline)
-            trace("tool_result", name=safe_name, content=result)
+            content = self.ledger.provenance(result["result_id"]) | {"evidence": result["evidence"]} if "result_id" in result else result
+            trace("tool_result", name=safe_name, content=content)
             return True, result
         except (AnswerError, SQLSafetyError, SQLLimitError, SQLExecutionError, DataQualityError, DataAccessError) as error:
             result = {"error": str(error), "error_type": type(error).__name__, "result_registered": False}
+            if isinstance(error, AnswerError):
+                result["issue"] = error.issue
         except (ValueError, TypeError):
             result = {"error": "Invalid analytical parameters; check the tool schema and supported periods/measures.", "result_registered": False}
         trace("tool_result", name=safe_name, content=result)
