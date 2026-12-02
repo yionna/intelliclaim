@@ -255,6 +255,23 @@ class ClientTests(unittest.TestCase):
     def config(self, **kwargs):
         return ModelConfig('test-model','https://example.invalid/v1',api_key='do-not-log-this-key',**kwargs)
 
+    def test_http_headers_are_explicit_and_provider_independent(self):
+        for base_url in ['https://first.invalid/v1','https://second.invalid/api/v1']:
+            with self.subTest(base_url=base_url), patch('llm_client.request.build_opener') as build:
+                response=build.return_value.open.return_value.__enter__.return_value
+                response.read.return_value=b'{"choices":[]}'
+                client=ChatClient(ModelConfig('test-model',base_url,api_key=self.config().api_key))
+                self.assertEqual(client._post({'model':'test-model'},3),{'choices':[]})
+                req=build.return_value.open.call_args.args[0]
+                headers={key.lower():value for key,value in req.header_items()}
+                self.assertEqual(headers['user-agent'],'IntelliClaim/1.0')
+                self.assertEqual(headers['accept'],'application/json')
+                self.assertEqual(headers['content-type'],'application/json')
+                self.assertEqual(headers['authorization'],'Bearer '+client.config.api_key)
+                self.assertEqual(req.full_url,base_url+'/chat/completions')
+                self.assertEqual(req.get_method(),'POST')
+                self.assertEqual(build.return_value.open.call_args.kwargs['timeout'],3)
+
     def test_missing_configuration_is_an_honest_contract_response(self):
         with patch.dict(os.environ,{},clear=True):
             result=answer_question('A question','2031-01-01')
@@ -300,7 +317,8 @@ class ClientTests(unittest.TestCase):
         observed=[]
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
-                observed.append((self.path,json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
+                observed.append((self.path,json.loads(self.rfile.read(int(self.headers['Content-Length']))),
+                                 self.headers.get('User-Agent'),self.headers.get('Accept')))
                 body=json.dumps({'choices':[{'message':call('get_catalogue',{})}]}).encode()
                 self.send_response(200);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
             def log_message(self,*args):pass
@@ -313,6 +331,8 @@ class ClientTests(unittest.TestCase):
             self.assertEqual(observed[0][0],'/v1/chat/completions')
             self.assertFalse(observed[0][1]['store'])
             self.assertEqual(observed[0][1]['model'],'mock-wire')
+            self.assertEqual(observed[0][2],'IntelliClaim/1.0')
+            self.assertEqual(observed[0][3],'application/json')
         finally:
             server.shutdown();server.server_close();thread.join()
 

@@ -63,7 +63,8 @@ class ChatClient:
         self.config = config
 
     def _post(self, payload, timeout):
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json",
+                   "User-Agent": "IntelliClaim/1.0", "Accept": "application/json"}
         if self.config.api_key:
             headers["Authorization"] = "Bearer " + self.config.api_key
         req = request.Request(self.config.base_url + "/chat/completions",

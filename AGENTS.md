@@ -305,3 +305,42 @@ intelliclaim/
 │       ├── 005-agent-loop.md
 │       └── 006-evaluation.md
 └── ...
+
+## Secret and Credential Management
+
+### Credential storage
+
+- All API keys, tokens and private credentials must be stored outside the project workspace.
+- The IntelliClaim project must never contain actual credential files.
+- Use an externally stored environment configuration file, such as `~/.config/intelliclaim/.env.local`.
+- `.env.example` may contain variable names and placeholder values only.
+- Never create, copy or move actual credentials into the repository.
+
+### Restricted file access
+
+- Never read, print, inspect, modify or copy private credential files.
+- Never use `cat`, `less`, `grep`, `find`, `env` or similar commands to expose credential contents.
+- Never inspect the complete process environment using `printenv`, `env` or equivalent commands.
+- Do not request that the human paste API keys or tokens into prompts or chat.
+- Do not search the home directory for credential files.
+
+### Environment variable handling
+
+- Application code may read required credentials through `os.environ` at runtime.
+- Use environment variables without displaying or recording their values.
+- Never include credentials in prompts, model context, source code, test fixtures, traces, error messages or development logs.
+- When checking configuration, verify whether a variable is present without printing its value.
+- Never hard-code credentials or use them as command-line arguments.
+
+### Logging and debugging
+
+- Redact API keys, authorization headers and sensitive configuration values from all logs.
+- Never include request headers or authentication details in HTTP error messages.
+- Use placeholder values in examples and documentation.
+- If a credential is accidentally exposed, stop and notify the human developer immediately.
+
+### Human approval
+
+- Do not create, delete, rotate or revoke credentials.
+- Do not change external credential storage locations without approval.
+- If a task requires inspecting a credential file, request an alternative configuration method instead.
