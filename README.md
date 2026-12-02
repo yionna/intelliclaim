@@ -99,6 +99,17 @@ use generic quoted column captions and retain the business-rule compliance
 disclosure. These controls cover conservative factual forms, not arbitrary prose,
 ranking claims, all languages or correct interpretation of every question.
 
+Investigation requests use `tool_choice="auto"`, allowing further catalogue/SQL
+calls even after a result exists. If the model completes without a tool call,
+the next request explicitly selects the named `final_answer` function; public
+assistant text is retained as an unvalidated draft. All final calls still pass
+through the same ledger validation. An invalid final can return to investigation
+within the existing repair cap. A provider that again returns no tool, or calls
+another tool while finalization is required, yields honest `unanswerable`.
+Private reasoning is not replayed, logged or used as evidence. The six tool
+schemas are unchanged by this protocol recovery; an intermittent HTTP 400 still
+requires live investigation rather than assuming this is a universal fix.
+
 The SQL subset supports SELECT, CTEs, joins, grouping, windows, UNION and common
 allowlisted analytical functions. It uses DuckDB's
 [SQL syntax-tree serialization](https://duckdb.org/docs/preview/data/json/sql_to_and_from_json),
@@ -218,6 +229,8 @@ scope, type/role attribution, recovery and cooldown tests. Dates are test inputs
   each attempt; rate limits/transient server failures get at most two retries.
   At most two final-answer repairs follow the first invalid attempt, across the
   whole call; adding results does not reset the cap. Exhaustion is `unanswerable`.
+  A no-tool completion gets one named-finalization request, not repeated auto
+  reminders. Truncated/filtered no-tool responses stop without a recovery loop.
 - Transport: valid `Retry-After` seconds/HTTP dates are respected. Documented Groq
   reset durations are used only for an exhausted quota; request headers describe
   daily requests, not RPM. A delay that cannot fit the remaining deadline stops
@@ -235,7 +248,9 @@ scope, type/role attribution, recovery and cooldown tests. Dates are test inputs
   not an OS-enforced CPU/RSS sandbox.
 - Raw user/model messages and API bodies are not logged. Safe SQL, bounded results,
   validated final output, issue codes, failure stage, allowlisted finish reason and
-  integer token usage may appear in TRACE_FILE; keep it private and out of Git. Each call starts with
+  integer token usage may appear in TRACE_FILE. Model events also record the tool
+  choice and content/reasoning presence flags without their text. Keep traces
+  private and out of Git. Each call starts with
   a fresh conversation, tool router and result ledger.
 
 No final evaluation score is reported. Round 006 should test the actual chosen

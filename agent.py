@@ -84,6 +84,9 @@ analytical assertions; legitimate contextual dates are allowed. Recover
 from validation/tool errors by correcting calls; never disguise a failed tool as
 evidence. At most two repairs follow the first invalid final call. Use structured
 facts if conservative prose is rejected. Use only question-relevant tables.
+If you finish in prose, the next request will require final_answer to encode that
+decision. Your draft is unvalidated: use existing result IDs/fact descriptors,
+or a truthful clarify/declined/unanswerable status without numerical results.
 """
 
 
@@ -132,16 +135,18 @@ def answer_question(question, as_of, *, client=None, max_steps=None, timeout=Non
         messages = [{"role": "system", "content": GUIDANCE + "\nReference date: " + today.isoformat()},
                     {"role": "user", "content": question}]
         total_calls, invalid_finals = 0, 0
+        force_final = False
         trace("tool_result", name="agent_start", content={"ready": True})
         with request_limits(Limits(deadline=deadline)):
             for _ in range(steps):
                 remaining(deadline)
                 if len(to_json(messages).encode()) > 300_000:
                     return failure("Conversation size limit reached before a validated answer was available.")
-                stage = "model_initial" if total_calls == 0 else "model_final_repair" if invalid_finals else "model_after_tool"
-                trace("tool_call", name="model_request", args={"stage": stage})
+                stage = "model_finalize" if force_final else "model_initial" if total_calls == 0 else "model_final_repair" if invalid_finals else "model_after_tool"
+                choice = {"type": "function", "function": {"name": "final_answer"}} if force_final else "auto"
+                trace("tool_call", name="model_request", args={"stage": stage, "tool_choice": "final_answer" if force_final else "auto"})
                 try:
-                    message = client.complete(messages, TOOLS, deadline)
+                    message = client.complete(messages, TOOLS, deadline, tool_choice=choice)
                 except (ModelError, DeadlineExceeded):
                     trace("tool_result", name="model_request", content={"stage": stage, "ok": False,
                           "diagnostics": getattr(client, "last_diagnostics", {})})
@@ -150,9 +155,24 @@ def answer_question(question, as_of, *, client=None, max_steps=None, timeout=Non
                       "diagnostics": getattr(client, "last_diagnostics", {})})
                 if not isinstance(message, dict):
                     return failure("The model returned an invalid tool response.")
+                content = message.get("content")
+                if content is not None and not isinstance(content, str):
+                    return failure("The model returned unsupported assistant content.")
                 calls = message.get("tool_calls")
-                if not isinstance(calls, list) or not calls:
-                    messages.append({"role": "user", "content": "Return a listed tool call. Final responses must use final_answer with grounded result_ids."})
+                if calls is not None and not isinstance(calls, list):
+                    return failure("The model returned malformed tool calls.")
+                if not calls:
+                    if force_final:
+                        return failure("The model did not invoke the required final_answer tool.")
+                    finish = getattr(client, "last_diagnostics", {}).get("finish_reason")
+                    if finish in {"length", "content_filter"}:
+                        return failure("The model stopped before providing a usable tool response.")
+                    # Preserve public assistant history, but never treat prose or
+                    # private reasoning as evidence or automatically execute it.
+                    if content:
+                        messages.append({"role": "assistant", "content": content})
+                    messages.append({"role": "user", "content": "Encode your completion using final_answer now. Use only executed result_ids and facts; the previous draft is unvalidated. If evidence is absent, use clarify, declined or unanswerable with empty result_ids. Required assumptions are attached by code."})
+                    force_final = True
                     continue
                 if len(calls)>8 or total_calls+len(calls)>48:
                     return failure("Tool call limit reached before a validated answer was available.")
@@ -165,8 +185,14 @@ def answer_question(question, as_of, *, client=None, max_steps=None, timeout=Non
                             or not isinstance(call["function"].get("arguments"), str)):
                         return failure("The model returned malformed or duplicate tool calls.")
                     identifiers.add(call["id"])
-                    normalized.append({"id": call["id"], "type": "function", "function": call["function"]})
-                messages.append({"role": "assistant", "content": None, "tool_calls": normalized})
+                    normalized.append({"id": call["id"], "type": "function", "function": {
+                        "name": call["function"]["name"], "arguments": call["function"]["arguments"]}})
+                if force_final and (len(normalized) != 1 or normalized[0]["function"]["name"] != "final_answer"):
+                    return failure("The model did not honor the required final_answer tool choice.")
+                messages.append({"role": "assistant", "content": content, "tool_calls": normalized})
+                # An invalid final may need new SQL evidence. Restore investigation
+                # rather than locking all later turns to the final tool.
+                force_final = False
                 for call in normalized:
                     total_calls += 1
                     name = call["function"]["name"]

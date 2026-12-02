@@ -236,10 +236,18 @@ class ChatClient:
             raise value
         return value
 
-    def complete(self, messages, tools, deadline):
+    def complete(self, messages, tools, deadline, *, tool_choice="auto"):
         self.last_diagnostics = {}
+        if tool_choice != "auto":
+            names = {tool["function"]["name"] for tool in tools}
+            if (not isinstance(tool_choice, dict) or set(tool_choice) != {"type", "function"}
+                    or tool_choice.get("type") != "function" or not isinstance(tool_choice.get("function"), dict)
+                    or set(tool_choice["function"]) != {"name"}
+                    or not isinstance(tool_choice["function"]["name"], str)
+                    or tool_choice["function"]["name"] not in names):
+                raise ModelError("Tool choice must be auto or a named function from the supplied tools.")
         payload = {"model": self.config.model, "messages": messages, "tools": tools,
-                   "tool_choice": "auto", "max_completion_tokens": self.config.max_tokens,
+                   "tool_choice": tool_choice, "max_completion_tokens": self.config.max_tokens,
                    "stream": False}
         if self.config.send_store:
             payload["store"] = False
@@ -254,6 +262,10 @@ class ChatClient:
                 message = response["choices"][0]["message"]
                 if not isinstance(message, dict):
                     raise ValueError
+                self.last_diagnostics.update(
+                    content_present=isinstance(message.get("content"), str) and bool(message["content"].strip()),
+                    reasoning_present=isinstance(message.get("reasoning"), str) and bool(message["reasoning"].strip()),
+                    tool_call_count=len(message["tool_calls"]) if isinstance(message.get("tool_calls"), list) else 0)
                 finish = response["choices"][0].get("finish_reason")
                 if finish in {"stop", "length", "tool_calls", "function_call", "content_filter"}:
                     self.last_diagnostics["finish_reason"] = finish

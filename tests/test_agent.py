@@ -40,9 +40,11 @@ class FakeClient:
     def __init__(self, messages):
         self.script = iter(messages)
         self.requests = []
+        self.tool_choices = []
 
-    def complete(self, messages, tools, deadline):
+    def complete(self, messages, tools, deadline, *, tool_choice="auto"):
         self.requests.append(deepcopy(messages))
+        self.tool_choices.append(deepcopy(tool_choice))
         result = next(self.script)
         if isinstance(result, Exception):
             raise result

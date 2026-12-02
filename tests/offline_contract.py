@@ -24,12 +24,23 @@ def main():
         def do_POST(self):
             payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             last = payload['messages'][-1]
-            if last['role'] == 'tool' and 'result_id' in json.loads(last['content']):
-                identifier = json.loads(last['content'])['result_id']
+            if payload['tool_choice'] == {'type':'function','function':{'name':'final_answer'}}:
+                records = [json.loads(m['content']) for m in payload['messages'] if m['role']=='tool']
+                identifier = next(r['result_id'] for r in reversed(records) if 'result_id' in r)
                 name = 'final_answer'
                 arguments = {'status':'answered','answer':'The executed inventory follows.',
                     'result_ids':[identifier],'assumptions':[],
                     'facts':[{'result_id':identifier,'row':0,'column':'drugs'}]}
+            elif last['role'] == 'tool' and 'result_id' in json.loads(last['content']):
+                # Reproduce the live provider's legal auto completion. The next
+                # request must select the named final tool, not repeat auto.
+                body = json.dumps({'choices':[{'message':{'role':'assistant','content':'The inventory is ready.'},
+                                               'finish_reason':'stop'}]}).encode()
+                self.send_response(200)
+                self.send_header('Content-Length',str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             else:
                 name = 'run_sql'
                 arguments = {'sql':'SELECT count(*) AS drugs FROM drug',
