@@ -5,6 +5,7 @@ import json
 import math
 import os
 import queue
+import re
 import threading
 import time
 from urllib import error, parse, request
@@ -16,6 +17,98 @@ class ModelError(ValueError):
     """Safe to show to users; never contains headers, API bodies or credentials."""
 
 
+class ModelHTTPError(ModelError):
+    """Only allowlisted provider metadata and application-authored descriptions."""
+
+    def __init__(self, status, *, provider_code=None, provider_type=None, parameter=None, description=None):
+        self.status = status
+        self.provider_code = provider_code
+        self.provider_type = provider_type
+        self.parameter = parameter
+        parts = [f"HTTP {status}"]
+        for name, value in (("code", provider_code), ("type", provider_type), ("parameter", parameter)):
+            if value:
+                parts.append(f"{name}={value}")
+        super().__init__("Model API request failed (" + "; ".join(parts) + ")." +
+                         (" " + description if description else ""))
+
+
+# A regex-shaped arbitrary provider value could itself be a secret. Never echo it.
+ERROR_CODES = frozenset({
+    "invalid_request_error", "invalid_request", "unsupported_parameter", "unknown_parameter",
+    "invalid_parameter", "invalid_value", "tool_use_failed", "json_validate_failed",
+    "model_not_found", "invalid_api_key", "authentication_error", "permission_error",
+    "rate_limit_exceeded", "rate_limit_error", "insufficient_quota", "context_length_exceeded",
+    "model_permission_blocked_org", "model_permission_blocked_project", "server_error",
+    "service_unavailable", "internal_server_error",
+})
+REQUEST_FIELDS = frozenset({"model", "messages", "tools", "tool_choice", "max_completion_tokens",
+                            "max_tokens", "stream", "store", "temperature", "parallel_tool_calls",
+                            "response_format", "reasoning_effort", "reasoning_format"})
+ERROR_BODY_LIMIT = 16_384
+
+
+def _safe_http_error(exception, *, read_body=True):
+    code = kind = parameter = None
+    description = None
+    try:
+        if not read_body:
+            return ModelHTTPError(exception.code)
+        body = exception.read(ERROR_BODY_LIMIT+1)
+        if not body:
+            return ModelHTTPError(exception.code)
+        if len(body) > ERROR_BODY_LIMIT:
+            return ModelHTTPError(exception.code, description="Provider error details exceeded the diagnostic size limit and were withheld.")
+        document = json.loads(body)
+        details = document.get("error") if isinstance(document, dict) else None
+        if not isinstance(details, dict):
+            return ModelHTTPError(exception.code)
+        value = details.get("code")
+        code = value if isinstance(value, str) and value in ERROR_CODES else None
+        value = details.get("type")
+        kind = value if isinstance(value, str) and value in ERROR_CODES else None
+        value = details.get("param")
+        if isinstance(value, str):
+            root = re.match(r"([a-z_]+)(?:$|[.\[])", value)
+            if root and root.group(1) in REQUEST_FIELDS:
+                parameter = root.group(1)  # Never print arbitrary nested path segments/values.
+        message = details.get("message")
+        message = message.lower() if isinstance(message, str) else ""
+        unsupported = code in {"unsupported_parameter", "unknown_parameter"} or any(word in message for word in
+                          ("unsupported", "not supported", "unknown parameter", "not permitted", "not allowed", "unexpected field"))
+        if unsupported and parameter is None:
+            # Recognise only quoted known field names, not surrounding provider text.
+            fields = {match.group(1) for match in re.finditer(r"['\"]([a-z_]+)['\"]", message)} & REQUEST_FIELDS
+            if len(fields) == 1:
+                parameter = fields.pop()
+        if code == "tool_use_failed":
+            description = "Provider could not generate a valid tool call; generated content was withheld."
+        elif code == "json_validate_failed":
+            description = "Provider could not produce valid structured output; generated content was withheld."
+        elif unsupported and parameter:
+            description = "Provider reports an unsupported request parameter."
+            if parameter == "store":
+                description += " If this endpoint rejects store, explicitly set MODEL_SEND_STORE=false to omit it; no automatic retry or parameter removal was performed."
+        elif parameter in {"tools", "tool_choice", "messages"}:
+            description = "Provider rejected the indicated tool or conversation field; original descriptions and values were withheld."
+        elif code in {"context_length_exceeded", "rate_limit_exceeded", "rate_limit_error"}:
+            description = "Provider reported a context or rate limit."
+        elif kind == "invalid_request_error" or code in {"invalid_request", "invalid_parameter", "invalid_value"}:
+            description = "Provider rejected the request format or parameters; original details were withheld."
+        else:
+            description = "Provider error details were withheld; no safe recognized description was available."
+    except Exception:
+        # Malformed/HTML bodies, invalid encodings and read failures are never echoed.
+        description = "Provider error details were unavailable or not recognized safely."
+    finally:
+        try:
+            exception.close()
+        except Exception:
+            pass  # Cleanup cannot replace the sanitized failure with raw provider/I/O details.
+    return ModelHTTPError(exception.code, provider_code=code, provider_type=kind,
+                          parameter=parameter, description=description)
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     model: str
@@ -25,6 +118,7 @@ class ModelConfig:
     retries: int = 2
     max_tokens: int = 2048
     temperature: float | None = None
+    send_store: bool = True
 
     @classmethod
     def from_env(cls):
@@ -44,13 +138,17 @@ class ModelConfig:
             tokens = int(os.environ.get("MODEL_MAX_OUTPUT_TOKENS", "2048"))
             raw_temperature = os.environ.get("MODEL_TEMPERATURE", "").strip()
             temperature = float(raw_temperature) if raw_temperature else None
+            raw_send_store = os.environ.get("MODEL_SEND_STORE", "true").strip().lower()
+            if raw_send_store not in {"true", "false"}:
+                raise ValueError
             if not 0 < timeout <= 60 or not 128 <= tokens <= 8192:
                 raise ValueError
             if temperature is not None and (not math.isfinite(temperature) or not 0 <= temperature <= 2):
                 raise ValueError
         except ValueError:
-            raise ModelError("Invalid model timeout, output-token or temperature setting.") from None
-        return cls(model, url.rstrip("/"), key, timeout, max_tokens=tokens, temperature=temperature)
+            raise ModelError("Invalid model timeout, output-token, temperature or MODEL_SEND_STORE setting.") from None
+        return cls(model, url.rstrip("/"), key, timeout, max_tokens=tokens, temperature=temperature,
+                   send_store=raw_send_store == "true")
 
 
 class _NoRedirect(request.HTTPRedirectHandler):
@@ -82,6 +180,9 @@ class ChatClient:
         def send():
             try:
                 result.put((True, operation(payload, timeout)))
+            except error.HTTPError as exception:
+                # Read error bodies within the same bounded I/O worker, never on the caller thread.
+                result.put((False, _safe_http_error(exception)))
             except Exception as exception:
                 result.put((False, exception))
         threading.Thread(target=send, daemon=True).start()
@@ -96,7 +197,9 @@ class ChatClient:
     def complete(self, messages, tools, deadline):
         payload = {"model": self.config.model, "messages": messages, "tools": tools,
                    "tool_choice": "auto", "max_completion_tokens": self.config.max_tokens,
-                   "stream": False, "store": False}
+                   "stream": False}
+        if self.config.send_store:
+            payload["store"] = False
         if self.config.temperature is not None:
             payload["temperature"] = self.config.temperature
         for attempt in range(self.config.retries+1):
@@ -107,10 +210,11 @@ class ChatClient:
                 if not isinstance(message, dict):
                     raise ValueError
                 return message
-            except error.HTTPError as exception:
-                retry = exception.code in {429, 500, 502, 503, 504}
+            except (ModelHTTPError, error.HTTPError) as exception:
+                diagnostic = exception if isinstance(exception, ModelHTTPError) else _safe_http_error(exception, read_body=False)
+                retry = diagnostic.status in {429, 500, 502, 503, 504}
                 if not retry or attempt == self.config.retries:
-                    raise ModelError(f"Model API request failed (HTTP {exception.code}).") from None
+                    raise diagnostic from None
             except DeadlineExceeded:
                 raise
             except ModelError:

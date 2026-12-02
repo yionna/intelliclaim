@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,7 @@ from agent import GUIDANCE, answer_question
 from agent_tools import AgentTools, TOOLS
 from answer_validation import AnswerError, ResultLedger
 from check_contract import validate
-from llm_client import ChatClient, ModelConfig, ModelError
+from llm_client import ChatClient, ModelConfig, ModelError, ModelHTTPError, ERROR_BODY_LIMIT
 from runtime_limits import Limits, request_limits
 from sql_tool import SQLExecutionError, SQLLimitError, sql_session
 import test_layers as layer_tests
@@ -206,6 +207,21 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result['status'],'unanswerable')
         self.assertEqual(result['tables'],[])
 
+    def test_provider_diagnostic_reaches_cli_schema_and_trace_without_raw_body(self):
+        marker='synthetic-private-provider-text'
+        body=json.dumps({'error':{'code':'tool_use_failed','type':'invalid_request_error',
+                                'message':marker,'failed_generation':CANARY}}).encode()
+        client=ChatClient(ModelConfig('synthetic','https://example.invalid/v1'))
+        error=HTTPError('https://example.invalid',400,'unsafe reason',{},BytesIO(body))
+        with patch.object(client,'_post',side_effect=error):
+            result=answer_question('A synthetic question',self.as_of,client=client)
+        self.assertIsNone(validate(result))
+        self.assertEqual(result['status'],'unanswerable')
+        self.assertIn('code=tool_use_failed',result['answer'])
+        recorded=json.dumps(result)+Path(os.environ['TRACE_FILE']).read_text()
+        self.assertNotIn(marker,recorded)
+        self.assertNotIn(CANARY,recorded)
+
     def test_iteration_limit_and_total_deadline(self):
         result,_=self.run_agent([call('get_catalogue',{})]*2,max_steps=2)
         self.assertEqual(result['status'],'unanswerable')
@@ -271,6 +287,121 @@ class ClientTests(unittest.TestCase):
                 self.assertEqual(req.full_url,base_url+'/chat/completions')
                 self.assertEqual(req.get_method(),'POST')
                 self.assertEqual(build.return_value.open.call_args.kwargs['timeout'],3)
+
+    def test_store_omission_is_explicit_and_does_not_change_other_payload_fields(self):
+        messages=[{'role':'system','content':'synthetic guidance'},{'role':'user','content':'synthetic question'},
+                  call('get_catalogue',{})|{'content':None},
+                  {'role':'tool','tool_call_id':'call_1','content':'{"tables":{}}'}]
+        payloads=[]
+        for send in [True,False]:
+            client=ChatClient(self.config(send_store=send,max_tokens=512))
+            def complete(payload,timeout):
+                payloads.append(deepcopy(payload))
+                return {'choices':[{'message':call('get_catalogue',{})}]}
+            with patch.object(client,'_bounded_post',side_effect=complete):
+                client.complete(messages,TOOLS,time.monotonic()+5)
+        self.assertIs(payloads[0].pop('store'),False)
+        self.assertNotIn('store',payloads[1])
+        self.assertEqual(payloads[0],payloads[1])
+        self.assertEqual(payloads[1]['messages'],messages)
+        self.assertEqual(payloads[1]['max_completion_tokens'],512)
+        self.assertEqual(payloads[1]['tool_choice'],'auto')
+        self.assertEqual(payloads[1]['tools'],TOOLS)
+        for tool in TOOLS:
+            function=tool['function']
+            self.assertEqual(tool['type'],'function')
+            schema=function['parameters']
+            self.assertTrue(set(schema['required'])<=schema['properties'].keys())
+        self.assertTrue(all('name' not in message for message in messages))
+
+    def test_store_configuration_default_and_explicit_opt_out(self):
+        base={'MODEL_NAME':'synthetic','MODEL_BASE_URL':'http://127.0.0.1/v1'}
+        with patch.dict(os.environ,base,clear=True):
+            self.assertTrue(ModelConfig.from_env().send_store)
+        with patch.dict(os.environ,{**base,'MODEL_SEND_STORE':'false'},clear=True):
+            self.assertFalse(ModelConfig.from_env().send_store)
+        with patch.dict(os.environ,{**base,'MODEL_SEND_STORE':'maybe'},clear=True):
+            with self.assertRaises(ModelError):ModelConfig.from_env()
+
+    def _http_error(self, details, *, status=400):
+        body=json.dumps({'error':details}).encode()
+        return HTTPError('https://example.invalid',status,'unsafe reason phrase',{},BytesIO(body))
+
+    def test_provider_unsupported_store_is_diagnostic_not_an_automatic_fallback(self):
+        client=ChatClient(self.config())
+        err=self._http_error({'code':'unsupported_parameter','type':'invalid_request_error','param':'store',
+                              'message':"'store' is not supported; synthetic-private-prompt"})
+        with patch.object(client,'_post',side_effect=err) as post:
+            with self.assertRaises(ModelHTTPError) as failure:
+                client.complete([],TOOLS,time.monotonic()+5)
+        self.assertEqual(post.call_count,1)
+        diagnostic=failure.exception
+        self.assertEqual(diagnostic.provider_code,'unsupported_parameter')
+        self.assertEqual(diagnostic.provider_type,'invalid_request_error')
+        self.assertEqual(diagnostic.parameter,'store')
+        self.assertIn('MODEL_SEND_STORE=false',str(diagnostic))
+        self.assertNotIn('synthetic-private-prompt',str(diagnostic))
+
+    def test_safe_descriptions_do_not_echo_failed_generations_or_other_metadata(self):
+        client=ChatClient(self.config())
+        marker='synthetic-private-error-content'
+        for details,code,param in [
+            ({'code':'tool_use_failed','type':'invalid_request_error','message':marker,
+              'failed_generation':marker,'headers':{'Authorization':marker}},'tool_use_failed',None),
+            ({'code':'invalid_request_error','param':'tools[1].'+marker,'message':marker},'invalid_request_error','tools'),
+            ({'code':marker,'type':marker,'param':marker,'message':marker},None,None),
+        ]:
+            with self.subTest(code=code),patch.object(client,'_post',side_effect=self._http_error(details)):
+                with self.assertRaises(ModelHTTPError) as failure:
+                    client.complete([],TOOLS,time.monotonic()+5)
+                self.assertEqual(failure.exception.provider_code,code)
+                self.assertEqual(failure.exception.parameter,param)
+                self.assertNotIn(marker,str(failure.exception))
+                self.assertNotIn(marker,repr(failure.exception.__dict__))
+                self.assertNotIn('Authorization',str(failure.exception))
+
+    def test_unsupported_field_can_be_recognized_without_echoing_message(self):
+        client=ChatClient(self.config())
+        err=self._http_error({'type':'invalid_request_error','message':"property 'store' is unsupported: synthetic-secret-description"})
+        with patch.object(client,'_post',side_effect=err):
+            with self.assertRaises(ModelHTTPError) as failure:client.complete([],TOOLS,time.monotonic()+5)
+        self.assertEqual(failure.exception.parameter,'store')
+        self.assertNotIn('synthetic-secret-description',str(failure.exception))
+
+    def test_malformed_oversized_and_unstructured_error_bodies_are_withheld(self):
+        client=ChatClient(self.config())
+        marker=b'synthetic-private-body'
+        for body in [b'<html>'+marker+b'</html>',b'{not-json '+marker,marker*(ERROR_BODY_LIMIT//len(marker)+2)]:
+            err=HTTPError('https://example.invalid',400,'unsafe reason',{},BytesIO(body))
+            with patch.object(client,'_post',side_effect=err):
+                with self.assertRaises(ModelHTTPError) as failure:client.complete([],TOOLS,time.monotonic()+5)
+            self.assertNotIn(marker.decode(),str(failure.exception))
+            self.assertEqual(failure.exception.status,400)
+
+    def test_error_body_reads_are_bounded_and_read_failures_are_sanitized(self):
+        class FailingBody(BytesIO):
+            def read(self,size=-1):
+                self.requested_size=size
+                raise OSError('synthetic-private-read-error')
+        body=FailingBody()
+        client=ChatClient(self.config())
+        with patch.object(client,'_post',side_effect=HTTPError('https://example.invalid',400,'unsafe',{},body)):
+            with self.assertRaises(ModelHTTPError) as failure:client.complete([],TOOLS,time.monotonic()+5)
+        self.assertEqual(body.requested_size,ERROR_BODY_LIMIT+1)
+        self.assertNotIn('synthetic-private-read-error',str(failure.exception))
+
+    def test_strict_mock_endpoint_rejects_store_and_accepts_explicit_omission(self):
+        for send in [True,False]:
+            client=ChatClient(self.config(send_store=send))
+            def endpoint(payload,timeout):
+                if 'store' in payload:
+                    raise self._http_error({'code':'unsupported_parameter','param':'store','message':"'store' unsupported"})
+                return {'choices':[{'message':call('get_catalogue',{})}]}
+            with patch.object(client,'_post',side_effect=endpoint):
+                if send:
+                    with self.assertRaises(ModelHTTPError):client.complete([],TOOLS,time.monotonic()+5)
+                else:
+                    self.assertEqual(client.complete([],TOOLS,time.monotonic()+5)['tool_calls'][0]['function']['name'],'get_catalogue')
 
     def test_missing_configuration_is_an_honest_contract_response(self):
         with patch.dict(os.environ,{},clear=True):

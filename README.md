@@ -41,13 +41,30 @@ not a fabricated analytical answer. No API credentials appear in traces/errors.
 
 MODEL_BASE_URL must identify an HTTPS `/v1`-style Chat Completions base endpoint.
 MODEL_NAME is mandatory; no model is hard-coded. The standard-library client
-sends native function tools, `max_completion_tokens`, `stream=false` and
-`store=false`. Choose a model/server supporting those Chat Completions fields;
+sends native function tools, `max_completion_tokens`, `stream=false` and, by
+default, `store=false`. Choose a model/server supporting those Chat Completions fields;
 models requiring a different API protocol are not supported by this adapter.
 MODEL_TEMPERATURE is omitted unless explicitly configured. The configured
 provider may still retain data under its policies; `store=false` is not a general
 retention guarantee. Model calls receive the question, safe schema and bounded
 analytical results, not API credentials or diagnosis-note values.
+
+Groq's [Chat Completions reference](https://console.groq.com/docs/api-reference)
+marks `store` unsupported, while documenting the token limit, function tools and
+`tool_choice="auto"`. If your endpoint rejects this optional field, explicitly
+set `MODEL_SEND_STORE=false` in your private configuration to omit it. The default
+continues to send `store=false`; there is no provider-specific branch, automatic
+parameter removal, or change to tools, safety validation or retries. Omitting a
+parameter does not establish any provider's retention policy.
+
+HTTP failures now expose allowlisted provider error codes/types, a recognized
+top-level parameter name, and an application-authored description. Raw provider
+messages, generated tool content, headers, request bodies and unknown metadata
+are withheld. These diagnostics also appear in the agent's safe error/trace path.
+For example, a rejection of `store` can identify that field; `tool_use_failed`
+instead identifies a failed tool generation. Neither should be inferred solely
+from HTTP 400. Diagnostic bodies are read within the bounded HTTP worker and
+limited in size. No automatic attempt is made to change settings and try again.
 
 A local open-weight model may be served through any already available compatible
 tool-calling server; point MODEL_BASE_URL at its loopback `/v1` URL and set its

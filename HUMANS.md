@@ -145,7 +145,7 @@
     {"id":"chatcmpl-2982747b-e3b7-436f-b039-9b0965ae1258","object":"chat.completion","created":1796188469,"model":"openai/gpt-oss-120b","choices":[{"index":0,"message":{"role":"assistant","content":"OK","reasoning":"We need to reply \"OK\". Must obey policy: safe. No issues."},"logprobs":null,"finish_reason":"stop"}],"usage":{"queue_time":0.382873524,"prompt_tokens":74,"prompt_time":0.014385924,"completion_tokens":27,"completion_time":0.058004875,"total_tokens":101,"total_time":0.072390799,"completion_tokens_details":{"reasoning_tokens":17}},"usage_breakdown":null,"system_fingerprint":"fp_c868cf1eaa","x_groq":{"id":"req_01m8tjsy6gev0s9zg9f31fz6ag","seed":663078058},"service_tier":"on_demand"}
     ```
     3. After 005.1
-    - Error: 400
+    - Error: 400 (bad request)
     ```
     uv run python run_agent.py \
     --question "How many distinct claims are in the database?" \
@@ -154,4 +154,14 @@
     ```
     {"status": "unanswerable", "answer": "Model API request failed (HTTP 400).", "tables": [],"sql": [], "assumptions": []}
     ```
+
+    - Potential cause
+
+| Possible issue | Likelihood |
+| --- | --- |
+| Unsupported request parameters | High |
+| Incompatible tool-calling configuration  | High |
+| Invalid tool definition schema | Possible |
+| Invalid conversation message structure | Possible |
+| API key or endpoint | Unlikely |
 
