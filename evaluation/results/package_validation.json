@@ -22,6 +22,12 @@
   ],
   "extracted_evaluation_reproduced": true,
   "authenticated_calls": 0,
-  "final_archive_sha256": "f41f5a53bf18f917078d47fb4ead4046315990bda6880969c2059405a3e1e862",
-  "deterministic_rebuild_verified": true
+  "final_archive_sha256": "bee64ae808ef13f151488f6330dd088add1dd427c7b789bdf1c4e01becbeaa6a",
+  "deterministic_rebuild_verified": true,
+  "documentation_refresh": {
+    "readme_updated": true,
+    "archive_manifest_verified": true,
+    "runtime_smoke_repeated": false,
+    "note": "Prior runtime smoke results retained; this round checks refreshed README and ZIP integrity."
+  }
 }

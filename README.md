@@ -1,295 +1,150 @@
 # IntelliClaim
 
-A tool-calling BI agent over a read-only DuckDB database, with deterministic
-reporting helpers and evidence-bound answers. Submission evaluation is in
-[evaluation/README.md](evaluation/README.md), and architecture/AI usage in
-[DESIGN.md](DESIGN.md) ([two-page PDF](DESIGN.pdf)). Historical human live results
-and fresh offline checks are reported separately; live reliability remains limited.
-No model server or paid service is required for offline validation.
+An LLM-powered BI agent that answers insurance-claims questions using read-only
+DuckDB SQL. Answers include executed SQL and reporting assumptions. The agent
+can also ask for clarification, decline a request or explain that it cannot answer.
 
-Prerequisites: Python 3.12 and uv. If uv is absent, install it in your own
-Python tooling environment (`python3.12 -m pip install uv`); no model download is
-needed. From the extracted project directory:
+Follow the numbered steps below from the project root. **Steps 1–5 require no
+model API key and make no hosted-model calls.** Steps 6–7 configure and use a model.
+
+## 1. Open the project
+
+Clone the repository, then enter its directory:
+
+```bash
+git clone https://github.com/yionna/intelliclaim.git
+cd intelliclaim
+```
+
+Alternatively, extract `intelliclaim-submission.zip` and open a terminal inside
+its `intelliclaim/` directory. If you already have the project, use that directory
+instead of cloning again. All following commands assume this working directory.
+
+Prerequisites: **Python 3.12** and **uv**. If uv is not installed, install it in
+your Python tooling environment:
+
+```bash
+python3.12 -m pip install uv
+```
+
+## 2. Place the database in the project root
+
+**The database is not included in Git or the submission ZIP.** Obtain the supplied
+`claims.duckdb` separately and copy or drag it into the project root, next to
+`README.md` and `run_agent.py`:
+
+```text
+intelliclaim/
+├── claims.duckdb          ← place the supplied file here
+├── README.md
+├── DESIGN.md
+├── run_agent.py
+├── run_sql.py
+├── submission.json
+├── pyproject.toml
+└── ...
+```
+
+Use the existing DuckDB file; there is no need to rebuild it from the CSV files.
+Keep the database out of Git—it is already ignored.
+
+Check that the file exists, then export its absolute path:
+
+```bash
+test -f claims.duckdb && echo "Database found"
+export CLAIMS_DB="$PWD/claims.duckdb"
+```
+
+If you do not see `Database found`, check the file's location/name before
+continuing. `CLAIMS_DB` must point to an existing file. Assessors may instead set
+it to another supplied database with the same schema; root placement is a setup
+convenience, not a path hard-coded in the agent.
+
+## 3. Install the locked dependencies
 
 ```bash
 uv sync --locked
-export CLAIMS_DB="$PWD/claims.duckdb"
+```
+
+The only runtime dependency is DuckDB, locked to **2.0.1**. HTTP, JSON, testing
+and packaging use Python's standard library. `uv run` uses the project environment,
+so activating `.venv` manually is optional.
+
+## 4. Check database access without an LLM
+
+```bash
 uv run python run_sql.py --sql 'SELECT count(*) AS drugs FROM drug'
 ```
 
-Obtain the supplied database separately; original assessment data is not included
-in Git. CLAIMS_DB is required and must identify an existing local file. SQL output
-preserves the assignment's `{ok, columns, rows}` or `{ok, error}` contract.
-Optional TRACE_FILE receives JSONL tool-call/result events. Rejected SQL is
-redacted, and execution errors omit SQL snippets and source values.
-
-## Run the agent
-
-Export your existing external model configuration in your own shell. Keep actual
-credentials outside this workspace; `.env.example` documents variable names only.
-The application does not implicitly load dotenv files. Once configured:
-
-```bash
-export CLAIMS_DB="$PWD/claims.duckdb"
-uv run python run_agent.py --question "How many drugs are in the drug table?" --as-of 2026-11-30
-```
-
-The date is supplied per invocation; it is never taken from the system clock.
-The two CLI interfaces and contract schemas are unchanged. Missing configuration,
-API failure or exhausted limits produce an honest `unanswerable` JSON object,
-not a fabricated analytical answer. No API credentials appear in traces/errors.
-
-MODEL_BASE_URL must identify an HTTPS `/v1`-style Chat Completions base endpoint.
-MODEL_NAME is mandatory; no model is hard-coded. The standard-library client
-sends native function tools, `max_completion_tokens`, `stream=false` and, by
-default, `store=false`. Choose a model/server supporting those Chat Completions fields;
-models requiring a different API protocol are not supported by this adapter.
-MODEL_TEMPERATURE is omitted unless explicitly configured. The configured
-provider may still retain data under its policies; `store=false` is not a general
-retention guarantee. Model calls receive the question, safe schema and bounded
-analytical results, not API credentials or diagnosis-note values.
-
-Groq's [Chat Completions reference](https://console.groq.com/docs/api-reference)
-marks `store` unsupported, while documenting the token limit, function tools and
-`tool_choice="auto"`. If your endpoint rejects this optional field, explicitly
-set `MODEL_SEND_STORE=false` in your private configuration to omit it. The default
-continues to send `store=false`; omission is explicit, with no automatic
-parameter removal or change to tool schemas. Omitting a
-parameter does not establish any provider's retention policy.
-
-HTTP failures now expose allowlisted provider error codes/types, a recognized
-top-level parameter name, and an application-authored description. Raw provider
-messages, generated tool content, headers, request bodies and unknown metadata
-are withheld. Cloudflare-style error arrays are scanned up to eight entries;
-only explicitly allowlisted numeric codes and fixed content-type mismatch
-descriptions are exposed. These diagnostics also appear in the agent's safe error/trace path.
-For example, a rejection of `store` can identify that field; `tool_use_failed`
-instead identifies a failed tool generation. Neither should be inferred solely
-from HTTP 400. Diagnostic bodies are read within the bounded HTTP worker and
-limited in size. No automatic attempt is made to change settings and try again.
-
-A local open-weight model may be served through any already available compatible
-tool-calling server; point MODEL_BASE_URL at its loopback `/v1` URL and set its
-served MODEL_NAME. HTTP/keyless endpoints are allowed only on loopback. This
-repository does not install or bundle a model server. Redirects are refused.
-
-The model dynamically chooses among `get_catalogue`, `report_claims`,
-`provider_inventory`, `diagnosis_ranking`, `run_sql` and `final_answer`. It can
-inspect results and issue further queries. There are no question classifiers or
-predefined question-to-SQL mappings. The prompt distills HUMANS.md and the approved
-rules without including fixed EDA answers.
-
-Finalization accepts only executed result identifiers; code attaches immutable
-tables, actual SQL and mandatory semantic assumptions. Model-facing results contain
-cells and typed metadata, while the ledger and local traces retain full provenance.
-Money rounds after SQL aggregation. The preferred internal final-tool form is:
+For the original supplied database, expect:
 
 ```json
-{"status":"answered","answer":"The executed result follows.","result_ids":["r1"],"assumptions":[],"facts":[{"result_id":"r1","row":0,"column":"claim_count"}]}
+{"ok": true, "columns": ["drugs"], "rows": [[200]]}
 ```
 
-Code renders facts with metric labels, units, groups and report scope. Existing
-`{{r1:0:claim_count}}` references and simple typed count/money sentences remain
-supported. `{{context:reference_date}}`, `{{context:today}}` and
-`{{context:yesterday}}` use only the request date. Complete ISO and common English
-dates, including ordinal days, are checked against their date role. Missing years,
-invalid dates, wrong metrics/units/groups and unsupported numerical prose trigger
-structured validation errors; use `facts` for richer wording. Request dates are
-context, never a source for an analytical quantity. Methodological assumptions are
-attached automatically and need not be repeated by the model.
+This checks local SQL execution only. Both this command and the agent's SQL tool
+use the same safety guard and read-only connection. Writes and direct/indirect
+access to `diagnosis_note` content are prohibited.
 
-Custom SQL aliases do not establish business meaning. An exact executed simple
-table `count(*)` can be identified as a stored-row inventory; other custom results
-use generic quoted column captions and retain the business-rule compliance
-disclosure. These controls cover conservative factual forms, not arbitrary prose,
-ranking claims, all languages or correct interpretation of every question.
+## 5. Run the offline verification and recorded evaluation
 
-Investigation requests use `tool_choice="auto"`, allowing further catalogue/SQL
-calls even after a result exists. If the model completes without a tool call,
-the next request explicitly selects the named `final_answer` function; public
-assistant text is retained as an unvalidated draft. All final calls still pass
-through the same ledger validation. An invalid final can return to investigation
-within the existing repair cap. Finalization reminders list bounded cell pointers
-from registered evidence and supported context-date syntax. Date-role, measure-kind
-and reference errors receive specific repair hints. One additional corrective named
-request is allowed per invocation if the first named request returns no native call.
-Further noncompliance or another tool under named finalization yields honest
-`unanswerable`; global step/deadline limits and the three-invalid-final cap stay unchanged.
-Validated native tool-call history normalizes absent/null assistant content to
-an empty string for compatible endpoints; existing strings, including whitespace,
-and original tool-call IDs are preserved. Safe diagnostics distinguish absent,
-null, string and other content types without recording text.
-Private reasoning is not replayed, logged or used as evidence. The six tool
-schemas are unchanged by this protocol recovery; an intermittent HTTP 400 still
-requires live investigation rather than assuming this is a universal fix.
+### Offline tests
 
-The SQL subset supports SELECT, CTEs, joins, grouping, windows, UNION and common
-allowlisted analytical functions. It uses DuckDB's
-[SQL syntax-tree serialization](https://duckdb.org/docs/preview/data/json/sql_to_and_from_json),
-not keyword matching. Sources are rewritten to explicit safe-column projections;
-the diagnosis note is unavailable to executed queries. Unknown constructs,
-external functions, recursive queries, stored macros and sensitive dependencies
-are rejected. Bare system-clock identifiers such as `CURRENT_DATE` and
-`CURRENT_TIMESTAMP` are also rejected; custom SQL must use the supplied reference
-date explicitly. Connections are read-only with external access/extension loading
-disabled and configuration locked, following DuckDB's
-[security controls](https://duckdb.org/docs/stable/operations_manual/securing_duckdb/overview).
-This deliberately limited subset is not a claim to support arbitrary DuckDB SQL.
-
-Deterministic Python usage (no model or API credentials needed):
-
-```python
-from semantic_layer import ClaimsAnalytics, get_catalogue
-
-# Supply the reference date; helpers never read the system clock.
-reports = ClaimsAnalytics(as_of)
-monthly = reports.report(
-    dimensions=("month",), measures=("claim_count", "net_amount"),
-    period="last_n_months", months=12,
-)
-providers = reports.report(
-    dimensions=("provider",), measures=("net_amount",), top=10,
-)
-diagnoses = reports.diagnosis_ranking()
-inventory = reports.provider_inventory()
-catalogue = get_catalogue()
-all_claim_ids = reports.report(
-    measures=("claim_count",), temporal_scope="inventory", status="all",
-)
-explicit_window = reports.report(
-    measures=("claim_count",), start_date="2028-04-01", end_date="2028-04-30",
-)  # Dates here are examples; both bounds are inclusive.
-```
-
-Reports return `columns`, `rows`, replayable executed `sql`, `assumptions`, and
-internal `evidence` metadata. Ordinary reports remain approved and historical.
-`temporal_scope="inventory"` removes the visit-date cutoff but does not change
-status; request `status="all"` explicitly for all statuses. Explicit start/end dates
-cannot be combined with inventory or relative periods and are not intersected
-with a historical cutoff. All modes preserve latest-version selection across loads.
-Ambiguous inventory questions should clarify scope; explicit requests need no
-additional clarification. Physical stored version counts use SQL row counts,
-not the latest-claim helper. Inventory identity counts permit undated visits;
-historical reports still reject missing visit dates.
-Money retains calculation precision here; the agent's final ledger rounds money
-for presentation without changing SQL calculations and states possible displayed
-group-rounding differences. Native totals require `native_currency="<code>"` and restrict claims
-to that currency; whole-portfolio conversion into an arbitrary target currency
-is not provided. Diagnoses count distinct claims and explicitly disclose overlap.
-Quality conflicts raise DataQualityError rather than returning a partial total.
-These helpers enforce reporting conventions. Agent custom SQL additionally must
-produce aggregates; plain transaction-row dumps are rejected. This structural
-check is data minimization, not formal anonymization. Custom aggregates can still
-be analytically wrong despite satisfying SQL safety. Latest selection, joins,
-conversion, unknown handling and fan-out remain model-guided for custom SQL;
-returned assumptions disclose that distinction. Prefer semantic tools whenever
-they support the requested measure. Mocked prompt-injection tests verify denied
-capabilities, not universal live-model resistance to malicious database labels.
-
-Monthly zero filling supports one monthly series or `("month", "country")` with
-explicit `countries`. Other grouped reports return observed groups. Historical
-load snapshots and historical child/dimension reconstruction are not provided.
-
-Run the synthetic suite with the standard library (no test dependency):
-
-```bash
-uv run python -m unittest discover -s tests -v
-```
-
-To also compare the supplied database against independent handwritten SQL, set
-CLAIMS_TEST_AS_OF to its specified reference date and run the same command:
+With `CLAIMS_DB` still exported from step 2:
 
 ```bash
 CLAIMS_TEST_AS_OF=2026-11-30 uv run python -m unittest discover -s tests -v
+uv run python tests/offline_contract.py --db "$CLAIMS_DB" --as-of 2026-11-30
 ```
 
-Tests use scripted model responses, synthetic data and a local loopback HTTP
-fixture, not a real hosted model. The loopback tests require permission to bind
-an unprivileged local port. A mocked-HTTP contract-checker test drives the actual
-CLI as a subprocess; it is not evidence of real LLM reasoning.
-Without that date the seven supplied-data comparisons are explicitly skipped;
-the synthetic suite still runs. SQL oracle definitions are in
-[tests/oracles.sql](tests/oracles.sql); this is not a final agent pass-rate report.
+Previously verified results: **152 tests passed** and **7 contract checks passed,
+0 failed**. These tests use synthetic data, independent SQL and mocked providers.
+The contract checks require permission to bind a local loopback HTTP port. They
+make no authenticated API calls, even if provider variables are already exported.
 
-The original contract checker can also run:
+### Historical evaluation
 
 ```bash
-uv run python check_contract.py --db "$CLAIMS_DB"
-```
-
-Without model configuration it can still pass JSON/SQL plumbing checks while
-the agent returns `unanswerable`. Do not mistake that for successful LLM execution.
-With valid configuration it invokes the actual provider; this incurs your API
-usage and sends only the question, safe metadata and analytical tool results.
-
-For a reproducible offline check that explicitly overrides inherited model settings
-with a keyless loopback mock and runs that same checker:
-
-```bash
-.venv/bin/python -B tests/offline_contract.py --db claims.duckdb --as-of 2026-11-30
-CLAIMS_DB="$PWD/claims.duckdb" CLAIMS_TEST_AS_OF=2026-11-30 \
-  .venv/bin/python -B -m unittest discover -s tests -p 'test_evidence.py' -v
-```
-
-The second command includes the permanent Round 005.3 regression matrix plus
-scope, type/role attribution, recovery and cooldown tests. Dates are test inputs.
-
-## Runtime limits and remaining scope
-
-- Agent: twelve model turns by default, at most eight tool calls per response and
-  forty-eight per request; default overall deadline 110 seconds, configurable up
-  to 115. API waits/retries consume the same budget. MODEL_TIMEOUT_SECONDS limits
-  each attempt; rate limits/transient server failures get at most two retries.
-  At most two final-answer repairs follow the first invalid attempt, across the
-  whole call; adding results does not reset the cap. Exhaustion is `unanswerable`.
-  A no-tool completion gets named finalization and, if that named request has no
-  native call, at most one corrective named request per invocation.
-  Truncated/filtered no-tool responses stop without a recovery loop.
-- Transport: valid `Retry-After` seconds/HTTP dates are respected. Documented Groq
-  reset durations are used only for an exhausted quota; request headers describe
-  daily requests, not RPM. A delay that cannot fit the remaining deadline stops
-  the call. Missing 429 hints use bounded two/four-second backoff plus jitter.
-  HTTP 400 is not retried. The intermittent `tool_use_failed` cause remains unresolved.
-- SQL: ten seconds per execution, at most 500 result rows / 128 KB serialized
-  result, 64 KB input SQL (16 KB for agent-generated custom SQL). Exceeding a cap
-  yields an error, never a silently truncated analytical answer.
-- DuckDB: 512 MB buffer memory, two threads, expression-depth limit, temporary
-  spilling disabled. The buffer limit is not a strict whole-process RSS cap.
-- A main-thread POSIX timer supplements deadline checks; SQL uses connection
-  interruption and HTTP uses bounded waits. An abandoned HTTP I/O thread is a
-  daemon and can linger until the underlying operation finishes. Non-POSIX or
-  background-thread callers lack the POSIX watchdog. These are practical limits,
-  not an OS-enforced CPU/RSS sandbox.
-- Raw user/model messages and API bodies are not logged. Safe SQL, bounded results,
-  validated final output, issue codes, failure stage, allowlisted finish reason and
-  integer token usage may appear in TRACE_FILE. Model events also record the tool
-  choice and content/reasoning presence flags without their text. Keep traces
-  private and out of Git. Each call starts with
-  a fresh conversation, tool router and result ledger.
-
-## Submission evaluation and reproduction
-
-```bash
-export CLAIMS_DB="$PWD/claims.duckdb"
 uv run python -m evaluation.run_eval
 ```
 
-Default mode makes **no API calls**. It verifies five independent SQL oracles and
-reproduces documented historical observations: 2 passes, 2 failures and 1 unavailable
-result. These are mixed pre-005.11 records, **not a fresh score for the current model**.
-The original later full-suite temporary artifacts were lost and cannot be recovered.
-See `eval_summary.json` and `evaluation/results/historical_report.json` for provenance.
-A correct intermediate query is not counted as a delivered answer.
+Default mode makes **no API calls**. It recomputes five independent SQL oracles
+and evaluates observations preserved in earlier development logs. Expected output:
 
-For actual CLI evaluation, reviewers may explicitly select `--mode live`, using
-an already configured provider and a fresh `--output-dir`; see the evaluation guide.
-This is optional API usage, is not executed by setup/default evaluation/packaging,
-and may consume quota. Saved-output replay requires no API. Offline tests verify
-security, semantics and protocol plumbing, not hosted-model quality.
+```text
+PASS T01 passed
+PASS T02 passed
+FAIL T03 wrong_status
+FAIL T04 wrong_status
+FAIL T07 unavailable
+```
 
-## Provider configuration
+This is **2 documented passes, 2 documented failures and 1 unavailable result**,
+not a fresh score for the current model. Earlier successful retries are identified
+as such. Original later full-suite temporary artifacts were lost, and missing
+results have not been reconstructed. A correct intermediate SQL result does not
+count as successful delivery of an answer.
 
-For the human-tested Cloudflare Workers AI model, use:
+The command writes:
+
+- `eval_summary.json` — required summary, including `questions`, `passed` and mode.
+- `evaluation/results/historical_report.json` — per-case outcomes and provenance.
+
+See [evaluation/README.md](evaluation/README.md) for the questions, expected values,
+scoring limits, saved-output replay and optional live evaluation. Evaluation
+completion returns exit 0 even when individual cases fail; inspect the results.
+
+## 6. Configure a model provider
+
+The agent uses an OpenAI-compatible **Chat Completions endpoint with native tool
+calling**. Model, endpoint and credentials come from environment variables;
+`.env.example` lists the supported settings and contains placeholders only.
+The application does **not** automatically load `.env` files.
+
+Choose **one** provider option below. Replace the Cloudflare account placeholder
+with your own account ID if using Cloudflare.
+
+### Option A: Cloudflare Workers AI
 
 ```bash
 export MODEL_BASE_URL="https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1"
@@ -297,27 +152,139 @@ export MODEL_NAME="@cf/openai/gpt-oss-120b"
 export MODEL_SEND_STORE=false
 ```
 
-For Groq, use `https://api.groq.com/openai/v1` and `openai/gpt-oss-120b`, also with
-`MODEL_SEND_STORE=false`. Export the matching `MODEL_API_KEY` privately in your
-shell or approved secret manager. The application never reads a credential file.
-Cloudflare live success has been demonstrated; native final-tool adherence is
-intermittent. Groq was tested earlier; post-patch live regression is unverified.
-Provider accounts/limits are external prerequisites; no paid upgrade is required.
-The sole runtime dependency is DuckDB (locked to 2.0.1); Python's standard library
-provides HTTP, JSON, testing and evaluation. Installation uses Python 3.12 and uv.
-For a remote reviewer the original database is supplied separately by the assessor.
+### Option B: Groq
 
-## Submission package
+```bash
+export MODEL_BASE_URL="https://api.groq.com/openai/v1"
+export MODEL_NAME="openai/gpt-oss-120b"
+export MODEL_SEND_STORE=false
+```
+
+Set the **matching provider's API key** privately. For a single interactive Bash
+or Zsh session, run these lines, type/paste the key when input waits, then press
+Enter. Key input is hidden:
+
+```bash
+read -r -s MODEL_API_KEY
+export MODEL_API_KEY
+```
+
+Alternatively, load your already-existing private configuration from outside the
+repository through your own shell or secret manager. Never save real keys in the
+project or commit them. Provider/database exports must be repeated in a new
+terminal unless your private setup supplies them.
+
+`MODEL_SEND_STORE=false` omits the optional `store` field; otherwise the default
+sends `store=false`. Omission supports endpoints that reject that field and does
+not establish a provider's retention policy. Model requests send native function
+tools, `max_completion_tokens` and `stream=false`; temperature is omitted unless
+`MODEL_TEMPERATURE` is set. The base URL ends in `/v1`, **not** `/chat/completions`.
+
+A local compatible tool-calling server can also be used by setting its model name
+and loopback `/v1` base URL. HTTP/keyless access is allowed only on loopback. No
+model server is installed or bundled by this repository.
+
+## 7. Ask a business question
+
+**This step contacts your configured provider and consumes its API quota.**
+With the database and provider variables exported:
+
+```bash
+uv run python run_agent.py \
+  --question "How many approved claims were there last month?" \
+  --as-of 2026-11-30
+```
+
+The correct count for this question on the original database is **1,775**, using
+October visit dates. Live delivery can still fail as described below. Always pass
+`--as-of`: relative periods use this reporting reference date, never the system
+clock. Evaluation dates/figures are fixtures, not constants in the agent.
+
+The command prints one JSON object with:
+
+| Field | Meaning |
+|---|---|
+| `status` | `answered`, `clarify`, `declined` or `unanswerable` |
+| `answer` | Business-facing response or explanation |
+| `tables` | Numerical results; empty if no figures are returned |
+| `sql` | SQL that produced the reported figures |
+| `assumptions` | Reporting assumptions and disclosures |
+
+Missing configuration, provider failure or exhausted limits produces an
+`unanswerable` response rather than a fabricated figure. An HTTP success alone
+is not an analytical pass.
+
+### Optional: keep a private trace
+
+Before running a question, create a fresh directory and export `TRACE_FILE`:
+
+```bash
+mkdir -p traces
+trace_dir=$(mktemp -d "$PWD/traces/run.XXXXXX")
+export TRACE_FILE="$trace_dir/agent.trace.jsonl"
+```
+
+The next agent call appends trace events there. Use a new directory for each
+attempt to avoid mixing runs. Traces may contain executed SQL, bounded aggregate
+results, validated responses and safe diagnostic metadata. Keep them private;
+`traces/` and JSONL files are ignored by Git. Credentials, raw prompts/private
+model reasoning and sensitive diagnosis-note values are not logged. Disable
+tracing with `unset TRACE_FILE` when finished.
+
+## 8. Prepare a submission ZIP, if needed
+
+A repository link is sufficient if you are submitting through Git. For the
+brief's permitted ZIP alternative:
 
 ```bash
 uv run python tools/package_submission.py
 ```
 
-This builds `dist/intelliclaim-submission.zip`, a manifest and SHA-256 checksum from
-an explicit allowlist of source, tests, setup/design and evaluation deliverables.
-It includes all local uncommitted fixes, not just Git-tracked content. It excludes
-original datasets/PDF/starter materials, credentials, `.git`, `.venv`, caches,
-private live outputs and internal development logs. No Git commit, push or external
-submission occurs. ZIP submission is allowed by the brief; a public repository is
-preferred but optional. Run the setup commands after extracting the `intelliclaim/`
-directory, and provide `CLAIMS_DB` plus private model settings to run live queries.
+Outputs:
+
+- `dist/intelliclaim-submission.zip`
+- `dist/manifest.json`
+- `dist/SHA256SUMS.txt`
+
+The explicit allowlist includes source, tests, setup/design and evaluation files,
+including local uncommitted changes. It excludes original database/CSV/assessment
+materials, private configuration, `.git`, `.venv`, caches, live traces and internal
+development logs. Packaging makes no API call and does not commit, push or submit
+anything. ZIP recipients must complete step 2 using the separately supplied DB.
+
+## Troubleshooting and limitations
+
+| Symptom | Action / interpretation |
+|---|---|
+| Missing database | Put `claims.duckdb` in the root and repeat step 2. Do not create an empty file. |
+| Missing model configuration | Complete step 6 in the same terminal; an `.env` file is not loaded automatically. |
+| HTTP 400 | Check the safe parameter/code diagnostic and endpoint compatibility. Do not infer a cause from status alone. |
+| HTTP 401/403 | Check the selected provider, matching key and access privately. Do not print keys or request bodies. |
+| HTTP 429 | Pause and respect the provider cooldown; avoid repeatedly rerunning the same query. |
+| Missing native final or repair limit | The provider failed to produce a usable validated completion. A correct intermediate query is not a delivered answer. |
+| Evaluation prints FAIL | Historical failures are expected in default mode; inspect mode/reasons rather than assuming a new live test ran. |
+
+Cloudflare end-to-end success has been demonstrated, but native final-tool
+adherence is intermittent. Groq was tested earlier; post-patch live regression
+remains unverified. Custom SQL supports a deliberate safe subset and may be
+rejected. Safe SQL is not proof of business correctness; custom aggregates still
+need rule review. Conservative numerical/date validation can reject otherwise
+reasonable wording. These limitations are disclosed rather than hidden by
+increasing limits or returning the last SQL result automatically.
+
+Default limits are 12 model steps, a 110-second overall deadline, at most three
+invalid final attempts and one additional corrective named request after a missing
+native final. SQL is limited to 10 seconds and 500 rows / 128 KB per result.
+Retries consume the same deadline. These are in-process safeguards, not a complete
+production CPU/RSS sandbox. Model providers apply their own data-retention policies.
+
+## Further reading
+
+- [Design and AI usage](DESIGN.md) · [two-page design PDF](DESIGN.pdf)
+- [Business rules and assumptions](docs/business_rules.md)
+- [Semantic layer design](docs/semantic_layer_design.md)
+- [Evaluation details](evaluation/README.md)
+
+The production agent dynamically selects catalogue, guarded SQL, reporting and
+final-answer tools; it has no fixed question classifier or answer cache. See the
+design note for implementation details.
