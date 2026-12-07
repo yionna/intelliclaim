@@ -1,0 +1,53 @@
+{
+  "summary": {
+    "questions": 5,
+    "passed": 2,
+    "mode": "replay",
+    "evaluated": 5,
+    "note": "Conservative numerical/scope checks; manually review money SQL, prose and business assumptions."
+  },
+  "cases": [
+    {
+      "id": "T01",
+      "passed": true,
+      "reason": "passed",
+      "expected": {
+        "claim_count": 60000
+      }
+    },
+    {
+      "id": "T02",
+      "passed": true,
+      "reason": "passed",
+      "expected": {
+        "claim_count": 1775
+      }
+    },
+    {
+      "id": "T03",
+      "passed": false,
+      "reason": "wrong_status",
+      "expected": {
+        "claim_count": 1818
+      }
+    },
+    {
+      "id": "T04",
+      "passed": false,
+      "reason": "wrong_status",
+      "expected": {
+        "claim_count": 399,
+        "net_myr": 111065.7,
+        "net_sgd": 33656.27
+      }
+    },
+    {
+      "id": "T07",
+      "passed": false,
+      "reason": "wrong_status",
+      "expected": {
+        "claim_count": 1260
+      }
+    }
+  ]
+}

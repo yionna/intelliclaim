@@ -15,37 +15,76 @@ export CLAIMS_DB="$PWD/claims.duckdb"
 uv run python -m evaluation.run_eval
 ```
 
-This **default historical mode never calls a provider**. It re-executes the SQL
-oracles against a read-only connection, checks the persisted expected figures,
-and evaluates observations transcribed from retained development logs.
-It prints PASS/FAIL for each case, writes root `eval_summary.json` (including the
-required `questions` and `passed` keys) and
-`evaluation/results/historical_report.json`. Exit 0 means the evaluation finished,
-not that every question passed. Setup/oracle mismatches exit nonzero.
+The CLI mode is named `historical`: it **replays recorded observations without
+calling a provider**. It re-executes the independent SQL against a read-only
+connection and checks the persisted expected figures. The current snapshot comes
+from one complete human Cloudflare Workers AI run on **7 Dec 2026**, using
+`@cf/openai/gpt-oss-120b`. Original answers, traces, question/date files, exit codes
+and empty stderr files were checked offline. No extra authenticated requests were
+made while verifying or replaying this run.
 
-| Case | Reference date | Expected status / figures | Retained historical outcome |
-|---|---|---|---|
-| T01: distinct inventory | 2026-11-30 | answered, 60,000 | passed in Round 005.9's later run; two earlier saved runs failed |
-| T02: last-month approved | 2026-11-30 | answered, 1,775; October visits | passed after parameter/date repair in Round 005.10 |
-| T03: reference-date change | 2026-09-15 | answered, 1,818; August visits, September 15 reference | unanswerable; correct intermediate count, final repair exhausted |
-| T04: MYR and SGD | 2026-11-30 | answered, 399; MYR 111,065.70; SGD 33,656.27 | unanswerable; rejected SQL, then no native final |
-| T07: previous-quarter rejected | 2026-11-30 | answered, 1,260; July–September visits | unavailable; no individual result retained |
+It prints PASS/FAIL per case and writes root `eval_summary.json` plus
+`evaluation/results/historical_report.json`. Exit 0 means evaluation completed,
+not that every case passed. Setup/oracle mismatches exit nonzero.
 
-**Recorded summary: 5 questions, 2 documented passes, 2 documented failures,
-1 unavailable.** Four cases have observations. This is neither a fresh current-model
-2/5 score nor a first-attempt reliability estimate. Records come from different
-pre-005.11 human invocations; retries and failures are retained in
-`historical_observations.json`. A successful intermediate SQL result never earns
-a delivery pass. The missing case is printed FAIL/unavailable and is not silently
-removed from the five-question denominator.
+| Case | Reference date | Independent expected result | Verified human result | Delivery grade |
+|---|---|---|---|---|
+| T01: inventory | 2026-11-30 | 60,000, all dates/statuses | answered, 60,000; native final accepted | PASS |
+| T02: last-month approved | 2026-11-30 | 1,775; October visits | answered, 1,775 and correct October window; native final accepted | PASS |
+| T03: changed clock | 2026-09-15 | 1,818; August visits and September 15 reference | unanswerable; request timeout after invalid parameters and catalogue inspection; no result registered | FAIL |
+| T04: native MYR and SGD | 2026-11-30 | 399; MYR 111,065.70; SGD 33,656.27 | correct aggregates registered, two date-role validation rejections, then repair request timed out | FAIL |
+| T07: rejected quarter | 2026-11-30 | 1,260; July–September visits | correct count/scope registered; two named-final responses omitted native calls | FAIL |
 
-The later ten-case Cloudflare directory was temporary and is no longer available;
-the human confirmed no backup exists. Its stale summary was not used or recreated.
-No per-case figures, trace statistics or pass rate for that later run can be
-verified. Earlier documented results were not relabeled as that run. No fresh
-hosted-model evaluation was performed during final preparation, and offline tests
-are not represented as live evaluation. `results/offline_tests.txt` and
-`results/offline_contract.txt` record separate local validation.
+**Observed delivery: 2/5 (40%), three failures, zero unavailable.** Each case was
+attempted once in this run; internal model/tool rounds and validation repairs are
+included. A timeout/generic unanswerable or correct intermediate result is never
+a delivery pass. This is a single small run, not a reliability estimate across
+repeated trials. T04's numeric intermediate result matches independent gold; it
+does not establish successful delivery or universal custom-SQL correctness.
+
+| Case | Model requests | Native calls reported | Native final calls / accepted | Recorded tokens |
+|---|---:|---:|---|---:|
+| T01 | 3 | 2 | 1 / 1 | 6,805 |
+| T02 | 4 | 3 | 1 / 1 | 9,217 |
+| T03 | 3 | 2 | 0 / 0 | at least 4,284 |
+| T04 | 6 | 4 | 2 / 0 | at least 17,378 |
+| T07 | 4 | 1 | 0 / 0 | 9,775 |
+
+Recorded usage totals **47,459 tokens**. Timed-out request usage was not returned,
+so that is a lower bound, not a complete billed total. No HTTP 429 appears in the
+traces, and every recorded logical request used one HTTP attempt. Timeouts alone
+do not establish whether network or provider latency was responsible. All five
+CLI exits were 0 with empty stderr, demonstrating why process success alone is
+not an analytical/delivery pass.
+
+Public persistent artifacts:
+
+- `historical_observations.json`: current verified aggregate snapshot.
+- `results/historical_report.json`: default-mode scores.
+- `results/cloudflare_rerun_review.json`: per-case safe diagnostics, scope,
+  usage and original artifact hashes; no credentials/private reasoning/raw records.
+- `results/cloudflare_rerun_replay/`: scores from replaying actual saved outputs.
+- `previous/`: unchanged older mixed-run observations/reports, including their
+  unavailable T07. Those are superseded by this complete run, not erased.
+
+Original artifacts remain unchanged at the human's private location. A byte-exact
+backup is also under ignored `evaluation/runs/cloudflare-2026-12-07-h282g2/`; neither
+raw trace/answer collection is included in Git or the submission ZIP. To replay
+that local backup without making API calls:
+
+```bash
+uv run python -m evaluation.run_eval --mode replay \
+  --input-dir evaluation/runs/cloudflare-2026-12-07-h282g2 \
+  --output-dir evaluation/results/cloudflare_rerun_replay \
+  --summary evaluation/results/cloudflare_rerun_replay/eval_summary.json
+```
+
+ZIP/clean-checkout reviewers can reproduce the recorded scores with default mode,
+without requiring the private original files. The public snapshot is derived
+verified evidence, not a replacement raw model response. A separate earlier
+ten-case temporary run is still lost; this new five-case run does not recover it
+or claim its outcomes. `results/offline_tests.txt` and `results/offline_contract.txt`
+remain separate evidence for local implementation checks, not live-model scores.
 
 ## Opt-in real CLI evaluation
 

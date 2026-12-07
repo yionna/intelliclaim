@@ -1,6 +1,6 @@
 {
   "zip_integrity": true,
-  "manifest_verified_files": 48,
+  "manifest_verified_files": 54,
   "design_pages": 2,
   "extracted_sql_checks": [
     {
@@ -22,12 +22,18 @@
   ],
   "extracted_evaluation_reproduced": true,
   "authenticated_calls": 0,
-  "final_archive_sha256": "bee64ae808ef13f151488f6330dd088add1dd427c7b789bdf1c4e01becbeaa6a",
+  "final_archive_sha256": "ff6478fd8bdb3cd63d1d4c912465259b7bfa7734414baa0a80109e1f7bb60e76",
   "deterministic_rebuild_verified": true,
   "documentation_refresh": {
     "readme_updated": true,
     "archive_manifest_verified": true,
     "runtime_smoke_repeated": false,
     "note": "Prior runtime smoke results retained; this round checks refreshed README and ZIP integrity."
+  },
+  "verified_human_rerun_refresh": {
+    "all_five_cases_available": true,
+    "extracted_recorded_evaluation_reproduced": true,
+    "original_raw_artifacts_excluded": true,
+    "no_new_authenticated_calls": true
   }
 }

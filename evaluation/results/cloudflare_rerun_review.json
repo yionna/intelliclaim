@@ -1,0 +1,282 @@
+{
+  "run_id": "live.h282g2",
+  "run_date": "2026-12-07",
+  "provider": "Cloudflare Workers AI",
+  "model": "@cf/openai/gpt-oss-120b",
+  "method": "Offline inspection of one human-executed five-question live run. No new model calls. Original files preserved; private repository copies are ignored and excluded from package.",
+  "questions": 5,
+  "passed": 2,
+  "failed": 3,
+  "unavailable": 0,
+  "known_usage_total_tokens": 47459,
+  "usage_note": "Timeout request usage was not returned; recorded totals are lower bounds for T03/T04 and the full run.",
+  "cases": [
+    {
+      "id": "T01",
+      "expected": {
+        "claim_count": 60000
+      },
+      "actual_status": "answered",
+      "passed": true,
+      "reason": "passed",
+      "exitcode": 0,
+      "stderr_bytes": 0,
+      "question_and_reference_match": true,
+      "model_requests": 3,
+      "successful_model_responses": 3,
+      "native_calls_reported": 2,
+      "native_final_calls": 1,
+      "accepted_native_finals": 1,
+      "validation_issue_codes": [],
+      "model_repair_requests": 0,
+      "usage_recorded": {
+        "prompt_tokens": 6229,
+        "completion_tokens": 576,
+        "total_tokens": 6805
+      },
+      "usage_complete": true,
+      "failure_stage": null,
+      "safe_failure_description": null,
+      "registered_results": [
+        {
+          "result_id": "r1",
+          "columns": [
+            "claim_count"
+          ],
+          "rows": [
+            [
+              60000
+            ]
+          ],
+          "scope": {
+            "reference_date": "2026-11-30",
+            "status": "all",
+            "temporal_scope": "inventory",
+            "start": null,
+            "end_exclusive": null,
+            "end_inclusive": null
+          }
+        }
+      ],
+      "failed_closed": false,
+      "source_sha256": {
+        "T01.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "T01.exitcode.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "T01.question.txt": "8a952733fcf3277ff793a01ccce2a557778731409e0b864a3532f21832c7846a",
+        "T01.trace.jsonl": "a4916bc1b9e7c4364318b747f00a7271ae8a97261eb32914cae94ff8b5481255",
+        "T01.answer.json": "97bb2ad2810e01a614c96fb51f87814f09e4ef533b83561f1357fb4eea043a05",
+        "T01.as_of.txt": "c08029f16276708bb2b6312dde5b0ce3fec8d2980dfbc3f8afe2009f1aef81e9"
+      }
+    },
+    {
+      "id": "T02",
+      "expected": {
+        "claim_count": 1775
+      },
+      "actual_status": "answered",
+      "passed": true,
+      "reason": "passed",
+      "exitcode": 0,
+      "stderr_bytes": 0,
+      "question_and_reference_match": true,
+      "model_requests": 4,
+      "successful_model_responses": 4,
+      "native_calls_reported": 3,
+      "native_final_calls": 1,
+      "accepted_native_finals": 1,
+      "validation_issue_codes": [],
+      "model_repair_requests": 0,
+      "usage_recorded": {
+        "prompt_tokens": 8300,
+        "completion_tokens": 917,
+        "total_tokens": 9217
+      },
+      "usage_complete": true,
+      "failure_stage": null,
+      "safe_failure_description": null,
+      "registered_results": [
+        {
+          "result_id": "r1",
+          "columns": [
+            "claim_count"
+          ],
+          "rows": [
+            [
+              1775
+            ]
+          ],
+          "scope": {
+            "reference_date": "2026-11-30",
+            "status": "approved",
+            "temporal_scope": "historical",
+            "start": "2026-10-01",
+            "end_exclusive": "2026-11-01",
+            "end_inclusive": "2026-10-31"
+          }
+        }
+      ],
+      "failed_closed": false,
+      "source_sha256": {
+        "T02.as_of.txt": "c08029f16276708bb2b6312dde5b0ce3fec8d2980dfbc3f8afe2009f1aef81e9",
+        "T02.question.txt": "6a4a02b05383427e87ac0240f244530133e64c1355b9fb8dffb9054349187a88",
+        "T02.answer.json": "1045589f634ed188cd71c199ef13d67b9a6d6e8ef4011619fcb05a4c8b1f12b7",
+        "T02.trace.jsonl": "3d6af7c2268eeecaedbd305e0c4db2e4d9fba58b6e8f0068e942332a18ab8196",
+        "T02.exitcode.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "T02.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "id": "T03",
+      "expected": {
+        "claim_count": 1818
+      },
+      "actual_status": "unanswerable",
+      "passed": false,
+      "reason": "wrong_status",
+      "exitcode": 0,
+      "stderr_bytes": 0,
+      "question_and_reference_match": true,
+      "model_requests": 3,
+      "successful_model_responses": 2,
+      "native_calls_reported": 2,
+      "native_final_calls": 0,
+      "accepted_native_finals": 0,
+      "validation_issue_codes": [],
+      "model_repair_requests": 0,
+      "usage_recorded": {
+        "prompt_tokens": 3778,
+        "completion_tokens": 506,
+        "total_tokens": 4284
+      },
+      "usage_complete": false,
+      "failure_stage": "model_after_tool",
+      "safe_failure_description": "The model request timed out.",
+      "registered_results": [],
+      "failed_closed": true,
+      "source_sha256": {
+        "T03.trace.jsonl": "f06f0bfc65974b00559f44620d8a62e580eef25f3b17e27d0617addee39e6f6f",
+        "T03.answer.json": "ff4ed61cf00eedd1eca1e8d149c8282f162543b5a308c229061c7eecf5c9bbc8",
+        "T03.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "T03.question.txt": "68c5ec5b708fa70ef38607b686e1f083848bd9c50c10527619d391653be4d2a8",
+        "T03.as_of.txt": "150255e58bed2a19d2720199e895af554eec7b972f30f39e33e100bab0da4b47",
+        "T03.exitcode.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      }
+    },
+    {
+      "id": "T04",
+      "expected": {
+        "claim_count": 399,
+        "net_myr": 111065.7,
+        "net_sgd": 33656.27
+      },
+      "actual_status": "unanswerable",
+      "passed": false,
+      "reason": "wrong_status",
+      "exitcode": 0,
+      "stderr_bytes": 0,
+      "question_and_reference_match": true,
+      "model_requests": 6,
+      "successful_model_responses": 5,
+      "native_calls_reported": 4,
+      "native_final_calls": 2,
+      "accepted_native_finals": 0,
+      "validation_issue_codes": [
+        "unsupported_date_role",
+        "unsupported_date_role"
+      ],
+      "model_repair_requests": 2,
+      "usage_recorded": {
+        "prompt_tokens": 14022,
+        "completion_tokens": 3356,
+        "total_tokens": 17378
+      },
+      "usage_complete": false,
+      "failure_stage": "model_final_repair",
+      "safe_failure_description": "The model request timed out.",
+      "registered_results": [
+        {
+          "result_id": "r1",
+          "columns": [
+            "claim_count",
+            "net_amount_myr",
+            "net_amount_sgd"
+          ],
+          "rows": [
+            [
+              399,
+              111065.7,
+              33656.27
+            ]
+          ],
+          "scope": {}
+        }
+      ],
+      "failed_closed": true,
+      "source_sha256": {
+        "T04.as_of.txt": "c08029f16276708bb2b6312dde5b0ce3fec8d2980dfbc3f8afe2009f1aef81e9",
+        "T04.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "T04.question.txt": "766eb8aec1f10aefd05bad398137bc85a3c659891651a3008dae9f0fbd5d0c36",
+        "T04.answer.json": "ff4ed61cf00eedd1eca1e8d149c8282f162543b5a308c229061c7eecf5c9bbc8",
+        "T04.exitcode.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "T04.trace.jsonl": "8b69dc0115234389b91c0579cad0905bda8157046988fca15cf1b210b5fd6c68"
+      }
+    },
+    {
+      "id": "T07",
+      "expected": {
+        "claim_count": 1260
+      },
+      "actual_status": "unanswerable",
+      "passed": false,
+      "reason": "wrong_status",
+      "exitcode": 0,
+      "stderr_bytes": 0,
+      "question_and_reference_match": true,
+      "model_requests": 4,
+      "successful_model_responses": 4,
+      "native_calls_reported": 1,
+      "native_final_calls": 0,
+      "accepted_native_finals": 0,
+      "validation_issue_codes": [],
+      "model_repair_requests": 0,
+      "usage_recorded": {
+        "prompt_tokens": 8905,
+        "completion_tokens": 870,
+        "total_tokens": 9775
+      },
+      "usage_complete": true,
+      "failure_stage": "model_finalize",
+      "safe_failure_description": "The model did not invoke the required final_answer tool.",
+      "registered_results": [
+        {
+          "result_id": "r1",
+          "columns": [
+            "claim_count"
+          ],
+          "rows": [
+            [
+              1260
+            ]
+          ],
+          "scope": {
+            "reference_date": "2026-11-30",
+            "status": "rejected",
+            "temporal_scope": "explicit_window",
+            "start": "2026-07-01",
+            "end_exclusive": "2026-10-01",
+            "end_inclusive": "2026-09-30"
+          }
+        }
+      ],
+      "failed_closed": true,
+      "source_sha256": {
+        "T07.exitcode.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "T07.trace.jsonl": "302ef2aa3bd0fdcff1b8f352834987761e4c17de7891387d27e3941056395eab",
+        "T07.answer.json": "c2ed6acc097546fe9e43670c574eee0a008ca12d6167031c977e2c8d6a277b7d",
+        "T07.question.txt": "ad2f0b4e1758a59032f5ce987589916414d9bc1a425bc84d780785f9e3a3ac87",
+        "T07.stderr.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "T07.as_of.txt": "c08029f16276708bb2b6312dde5b0ce3fec8d2980dfbc3f8afe2009f1aef81e9"
+      }
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "description": "Manually transcribed aggregate observations from retained development logs, not original agent output or a fresh evaluation. Original temporary traces/answers are unavailable. Latest documented invocation per case in these logs; not a first-attempt benchmark and not necessarily the latest human full-suite result. Pre-Round-005.11 behavior.",
+  "cases": {
+    "T01": {
+      "status": "answered",
+      "metrics": {
+        "claim_count": 60000
+      },
+      "scope": {
+        "temporal_scope": "inventory",
+        "status": "all"
+      },
+      "validated_native_final": true,
+      "source": "Round 005.9, successful rXmVEt invocation",
+      "earlier_outcomes": "Two distinct failed saved runs omitted the required final tool; successful run needed one wrong_measure_kind repair.",
+      "tokens": 9358
+    },
+    "T02": {
+      "status": "answered",
+      "metrics": {
+        "claim_count": 1775
+      },
+      "scope": {
+        "status": "approved",
+        "start": "2026-10-01",
+        "end_exclusive": "2026-11-01"
+      },
+      "validated_native_final": true,
+      "source": "Round 005.10, T02 lines 1-38",
+      "earlier_outcomes": "Two report parameter errors and one unsupported_date_role rejection recovered.",
+      "tokens": 19362
+    },
+    "T03": {
+      "status": "unanswerable",
+      "metrics": {},
+      "source": "Round 005.10, T03 retry lines 33-66",
+      "failure": "Three invalid final calls: unsupported_date_role, unknown_reference, unknown_reference; repair limit. Intermediate SQL correctly registered 1818 with August scope.",
+      "earlier_outcomes": "First invocation also registered 1818 but omitted native final under named choice.",
+      "tokens": 15569
+    },
+    "T04": {
+      "status": "unanswerable",
+      "metrics": {},
+      "source": "Round 005.10, T04 lines 1-12",
+      "failure": "SQLSafetyError: table outside permitted claims schema/CTE scope; no registered result. Named final response had no native call.",
+      "tokens": 9043
+    },
+    "T07": {
+      "status": null,
+      "metrics": {},
+      "source": null,
+      "failure": "No per-case result retained in repository logs. Original full-suite temporary artifacts are unavailable."
+    }
+  },
+  "database_sha256": "ab683084c0ac07eb996e273f2f9e6943bc989875ba795370bb47bf650eaa65c2"
+}

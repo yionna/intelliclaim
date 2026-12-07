@@ -79,14 +79,16 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
 endobj
 7 0 obj
-<< /Length 1960 >>
+<< /Length 2136 >>
 stream
 BT /F1 9.5 Tf 12.8 TL 42 800 Td
-(truth for five questions. One command rechecks SQL and reports retained historical) Tj
-T* (observations; opt-in live/replay modes evaluate the real CLI. Historical results) Tj
-T* (are not a current-model score. Original full-suite temporary artifacts were lost;) Tj
-T* (missing outcomes are explicitly unavailable. Offline mocks test implementation,) Tj
-T* (not live model quality. See evaluation/README.md for failures and reproduction.) Tj
+(truth for five questions. A human Cloudflare rerun on 7 Dec 2026 delivered two) Tj
+T* (correct answers out of five; three delivery failures remain. Original saved) Tj
+T* (artifacts were checked offline against SQL, with a persistent public aggregate) Tj
+T* (report. Default evaluation replays this recorded run without API calls; explicit) Tj
+T* (live/replay modes evaluate CLI output. The earlier separate ten-case run remains) Tj
+T* (unavailable. Offline mocks test implementation, not live model quality. See) Tj
+T* (evaluation/README.md for failures and reproduction.) Tj
 T* () Tj
 T* (Ask the owner about historical load snapshots, the intended rejection population,) Tj
 T* (missing references and overlapping diagnoses. Working defaults are latest supplied) Tj
@@ -106,8 +108,8 @@ T* (untrusted-data boundaries; temperature is omitted unless configured. No mode
 T* (judge is used: SQL and explicit checks establish expectations. OpenAI Codex) Tj
 T* (assisted EDA, rule reconciliation, implementation, tests, debugging and writing;) Tj
 T* (the exact coding-assistant model was not recorded. The human supplied decisions,) Tj
-T* (approvals and live tests. No fresh authenticated or paid calls were made during) Tj
-T* (final submission preparation.) Tj
+T* (approvals and live tests, including the final five-case rerun. The coding agent) Tj
+T* (verified that rerun offline without additional authenticated API calls.) Tj
 ET
 endstream
 endobj
@@ -124,5 +126,5 @@ xref
 trailer
 << /Size 8 /Root 1 0 R >>
 startxref
-6235
+6411
 %%EOF

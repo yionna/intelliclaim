@@ -55,11 +55,13 @@ safe schema and aggregate results under their own retention policies.
 ## Evaluation, assumptions and another week
 
 `evaluation/oracles.sql` and `expected_answers.json` provide independent ground
-truth for five questions. One command rechecks SQL and reports retained historical
-observations; opt-in live/replay modes evaluate the real CLI. Historical results
-are not a current-model score. Original full-suite temporary artifacts were lost;
-missing outcomes are explicitly unavailable. Offline mocks test implementation,
-not live model quality. See `evaluation/README.md` for failures and reproduction.
+truth for five questions. A human Cloudflare rerun on 7 Dec 2026 delivered two
+correct answers out of five; three delivery failures remain. Original saved
+artifacts were checked offline against SQL, with a persistent public aggregate
+report. Default evaluation replays this recorded run without API calls; explicit
+live/replay modes evaluate CLI output. The earlier separate ten-case run remains
+unavailable. Offline mocks test implementation, not live model quality. See
+`evaluation/README.md` for failures and reproduction.
 
 Ask the owner about historical load snapshots, the intended rejection population,
 missing references and overlapping diagnoses. Working defaults are latest supplied
@@ -79,5 +81,5 @@ untrusted-data boundaries; temperature is omitted unless configured. No model
 judge is used: SQL and explicit checks establish expectations. OpenAI Codex
 assisted EDA, rule reconciliation, implementation, tests, debugging and writing;
 the exact coding-assistant model was not recorded. The human supplied decisions,
-approvals and live tests. No fresh authenticated or paid calls were made during
-final submission preparation.
+approvals and live tests, including the final five-case rerun. The coding agent
+verified that rerun offline without additional authenticated API calls.

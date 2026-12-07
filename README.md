@@ -102,33 +102,39 @@ Previously verified results: **152 tests passed** and **7 contract checks passed
 The contract checks require permission to bind a local loopback HTTP port. They
 make no authenticated API calls, even if provider variables are already exported.
 
-### Historical evaluation
+### Recorded live evaluation (replayed offline)
 
 ```bash
 uv run python -m evaluation.run_eval
 ```
 
 Default mode makes **no API calls**. It recomputes five independent SQL oracles
-and evaluates observations preserved in earlier development logs. Expected output:
+and replays the verified human Cloudflare run from **7 Dec 2026**. Expected output:
 
 ```text
 PASS T01 passed
 PASS T02 passed
 FAIL T03 wrong_status
 FAIL T04 wrong_status
-FAIL T07 unavailable
+FAIL T07 wrong_status
 ```
 
-This is **2 documented passes, 2 documented failures and 1 unavailable result**,
-not a fresh score for the current model. Earlier successful retries are identified
-as such. Original later full-suite temporary artifacts were lost, and missing
-results have not been reconstructed. A correct intermediate SQL result does not
-count as successful delivery of an answer.
+The human rerun delivered **2 correct answers out of 5 (40%)**, with **3 failures
+and no missing cases**. T01 and T02 returned the correct 60,000 and 1,775. T03 and
+T04 timed out; T07 omitted the required native final tool. T04 registered the
+correct monetary totals and T07 registered 1,260 before delivery failed; neither
+counts as a pass. This command replays saved observations and makes no new live
+requests. One five-case run does not establish general model reliability.
+
+The earlier separate ten-case temporary run remains unavailable; this new run is
+not a reconstruction of those results. The previous mixed-run snapshot is
+preserved in `evaluation/previous/`.
 
 The command writes:
 
 - `eval_summary.json` — required summary, including `questions`, `passed` and mode.
-- `evaluation/results/historical_report.json` — per-case outcomes and provenance.
+- `evaluation/results/historical_report.json` — latest recorded outcomes and provenance.
+- `evaluation/results/cloudflare_rerun_review.json` — verified trace diagnostics and artifact hashes.
 
 See [evaluation/README.md](evaluation/README.md) for the questions, expected values,
 scoring limits, saved-output replay and optional live evaluation. Evaluation
@@ -262,7 +268,7 @@ anything. ZIP recipients must complete step 2 using the separately supplied DB.
 | HTTP 401/403 | Check the selected provider, matching key and access privately. Do not print keys or request bodies. |
 | HTTP 429 | Pause and respect the provider cooldown; avoid repeatedly rerunning the same query. |
 | Missing native final or repair limit | The provider failed to produce a usable validated completion. A correct intermediate query is not a delivered answer. |
-| Evaluation prints FAIL | Historical failures are expected in default mode; inspect mode/reasons rather than assuming a new live test ran. |
+| Evaluation prints FAIL | Default mode replays the recorded run, including its failures; it does not run a new live test. |
 
 Cloudflare end-to-end success has been demonstrated, but native final-tool
 adherence is intermittent. Groq was tested earlier; post-patch live regression

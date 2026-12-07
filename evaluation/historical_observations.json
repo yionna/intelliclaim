@@ -1,5 +1,6 @@
 {
-  "description": "Manually transcribed aggregate observations from retained development logs, not original agent output or a fresh evaluation. Original temporary traces/answers are unavailable. Latest documented invocation per case in these logs; not a first-attempt benchmark and not necessarily the latest human full-suite result. Pre-Round-005.11 behavior.",
+  "description": "Complete recorded observations from the human Cloudflare run live.h282g2 on 2026-12-07. Verified from retained original artifacts. This file contains a public aggregate snapshot, not raw model output or private reasoning. Earlier mixed-run observations are preserved under evaluation/previous/.",
+  "database_sha256": "ab683084c0ac07eb996e273f2f9e6943bc989875ba795370bb47bf650eaa65c2",
   "cases": {
     "T01": {
       "status": "answered",
@@ -11,9 +12,9 @@
         "status": "all"
       },
       "validated_native_final": true,
-      "source": "Round 005.9, successful rXmVEt invocation",
-      "earlier_outcomes": "Two distinct failed saved runs omitted the required final tool; successful run needed one wrong_measure_kind repair.",
-      "tokens": 9358
+      "source": "Cloudflare human run live.h282g2, 2026-12-07; checked against original answer/trace/question/as-of/exitcode/stderr artifacts",
+      "tokens_recorded": 6805,
+      "failure": null
     },
     "T02": {
       "status": "answered",
@@ -26,31 +27,36 @@
         "end_exclusive": "2026-11-01"
       },
       "validated_native_final": true,
-      "source": "Round 005.10, T02 lines 1-38",
-      "earlier_outcomes": "Two report parameter errors and one unsupported_date_role rejection recovered.",
-      "tokens": 19362
+      "source": "Cloudflare human run live.h282g2, 2026-12-07; checked against original answer/trace/question/as-of/exitcode/stderr artifacts",
+      "tokens_recorded": 9217,
+      "failure": null
     },
     "T03": {
       "status": "unanswerable",
       "metrics": {},
-      "source": "Round 005.10, T03 retry lines 33-66",
-      "failure": "Three invalid final calls: unsupported_date_role, unknown_reference, unknown_reference; repair limit. Intermediate SQL correctly registered 1818 with August scope.",
-      "earlier_outcomes": "First invocation also registered 1818 but omitted native final under named choice.",
-      "tokens": 15569
+      "scope": {},
+      "validated_native_final": false,
+      "source": "Cloudflare human run live.h282g2, 2026-12-07; checked against original answer/trace/question/as-of/exitcode/stderr artifacts",
+      "tokens_recorded": 4284,
+      "failure": "The model request timed out."
     },
     "T04": {
       "status": "unanswerable",
       "metrics": {},
-      "source": "Round 005.10, T04 lines 1-12",
-      "failure": "SQLSafetyError: table outside permitted claims schema/CTE scope; no registered result. Named final response had no native call.",
-      "tokens": 9043
+      "scope": {},
+      "validated_native_final": false,
+      "source": "Cloudflare human run live.h282g2, 2026-12-07; checked against original answer/trace/question/as-of/exitcode/stderr artifacts",
+      "tokens_recorded": 17378,
+      "failure": "The model request timed out."
     },
     "T07": {
-      "status": null,
+      "status": "unanswerable",
       "metrics": {},
-      "source": null,
-      "failure": "No per-case result retained in repository logs. Original full-suite temporary artifacts are unavailable."
+      "scope": {},
+      "validated_native_final": false,
+      "source": "Cloudflare human run live.h282g2, 2026-12-07; checked against original answer/trace/question/as-of/exitcode/stderr artifacts",
+      "tokens_recorded": 9775,
+      "failure": "The model did not invoke the required final_answer tool."
     }
-  },
-  "database_sha256": "ab683084c0ac07eb996e273f2f9e6943bc989875ba795370bb47bf650eaa65c2"
+  }
 }

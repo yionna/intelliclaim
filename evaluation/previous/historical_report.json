@@ -1,0 +1,103 @@
+{
+  "summary": {
+    "questions": 5,
+    "passed": 2,
+    "mode": "historical",
+    "evaluated": 4,
+    "note": "Historical log observations, not a fresh current-model benchmark; unavailable results are not passes."
+  },
+  "cases": [
+    {
+      "id": "T01",
+      "passed": true,
+      "reason": "passed",
+      "expected": {
+        "claim_count": 60000
+      },
+      "historical_observation": {
+        "status": "answered",
+        "metrics": {
+          "claim_count": 60000
+        },
+        "scope": {
+          "temporal_scope": "inventory",
+          "status": "all"
+        },
+        "validated_native_final": true,
+        "source": "Round 005.9, successful rXmVEt invocation",
+        "earlier_outcomes": "Two distinct failed saved runs omitted the required final tool; successful run needed one wrong_measure_kind repair.",
+        "tokens": 9358
+      }
+    },
+    {
+      "id": "T02",
+      "passed": true,
+      "reason": "passed",
+      "expected": {
+        "claim_count": 1775
+      },
+      "historical_observation": {
+        "status": "answered",
+        "metrics": {
+          "claim_count": 1775
+        },
+        "scope": {
+          "status": "approved",
+          "start": "2026-10-01",
+          "end_exclusive": "2026-11-01"
+        },
+        "validated_native_final": true,
+        "source": "Round 005.10, T02 lines 1-38",
+        "earlier_outcomes": "Two report parameter errors and one unsupported_date_role rejection recovered.",
+        "tokens": 19362
+      }
+    },
+    {
+      "id": "T03",
+      "passed": false,
+      "reason": "wrong_status",
+      "expected": {
+        "claim_count": 1818
+      },
+      "historical_observation": {
+        "status": "unanswerable",
+        "metrics": {},
+        "source": "Round 005.10, T03 retry lines 33-66",
+        "failure": "Three invalid final calls: unsupported_date_role, unknown_reference, unknown_reference; repair limit. Intermediate SQL correctly registered 1818 with August scope.",
+        "earlier_outcomes": "First invocation also registered 1818 but omitted native final under named choice.",
+        "tokens": 15569
+      }
+    },
+    {
+      "id": "T04",
+      "passed": false,
+      "reason": "wrong_status",
+      "expected": {
+        "claim_count": 399,
+        "net_myr": 111065.7,
+        "net_sgd": 33656.27
+      },
+      "historical_observation": {
+        "status": "unanswerable",
+        "metrics": {},
+        "source": "Round 005.10, T04 lines 1-12",
+        "failure": "SQLSafetyError: table outside permitted claims schema/CTE scope; no registered result. Named final response had no native call.",
+        "tokens": 9043
+      }
+    },
+    {
+      "id": "T07",
+      "passed": false,
+      "reason": "unavailable",
+      "expected": {
+        "claim_count": 1260
+      },
+      "historical_observation": {
+        "status": null,
+        "metrics": {},
+        "source": null,
+        "failure": "No per-case result retained in repository logs. Original full-suite temporary artifacts are unavailable."
+      }
+    }
+  ]
+}

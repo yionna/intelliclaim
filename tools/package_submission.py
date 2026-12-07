@@ -58,7 +58,11 @@ def main():
         evaluation/__init__.py evaluation/run_eval.py evaluation/cases.json evaluation/oracles.sql
         evaluation/expected_answers.json evaluation/historical_observations.json evaluation/README.md
         evaluation/results/historical_report.json evaluation/results/offline_tests.txt
-        evaluation/results/offline_contract.txt tools/package_submission.py'''.split()
+        evaluation/results/offline_contract.txt tools/package_submission.py
+        evaluation/previous/historical_observations.json evaluation/previous/historical_report.json
+        evaluation/previous/eval_summary.json evaluation/results/cloudflare_rerun_review.json
+        evaluation/results/cloudflare_rerun_replay/replay_report.json
+        evaluation/results/cloudflare_rerun_replay/eval_summary.json'''.split()
     names += [str(p.relative_to(ROOT)) for p in sorted((ROOT/'tests').glob('*.py'))]
     names += ['tests/oracles.sql']
     patterns = [re.compile(rb'gsk_[A-Za-z0-9]{20,}'),re.compile(rb'sk-(?:proj-)?[A-Za-z0-9_-]{20,}'),

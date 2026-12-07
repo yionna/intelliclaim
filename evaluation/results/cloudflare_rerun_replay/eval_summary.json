@@ -1,0 +1,7 @@
+{
+  "questions": 5,
+  "passed": 2,
+  "mode": "replay",
+  "evaluated": 5,
+  "note": "Conservative numerical/scope checks; manually review money SQL, prose and business assumptions."
+}

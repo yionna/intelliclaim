@@ -2,6 +2,6 @@
   "questions": 5,
   "passed": 2,
   "mode": "historical",
-  "evaluated": 4,
-  "note": "Historical log observations, not a fresh current-model benchmark; unavailable results are not passes."
+  "evaluated": 5,
+  "note": "Offline replay of recorded human evaluation; no new API calls. Unavailable results are not passes."
 }

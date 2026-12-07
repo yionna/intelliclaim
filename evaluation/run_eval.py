@@ -183,7 +183,7 @@ def main():
         print('PASS' if passed else 'FAIL',identifier,reason)
     summary = {'questions':len(cases),'passed':sum(r['passed'] for r in reports),
                'mode':args.mode,'evaluated':sum(r['reason'] not in {'unavailable','unavailable_or_invalid_artifact'} for r in reports),
-               'note':('Historical log observations, not a fresh current-model benchmark; unavailable results are not passes.'
+               'note':('Offline replay of recorded human evaluation; no new API calls. Unavailable results are not passes.'
                        if args.mode == 'historical' else 'Conservative numerical/scope checks; manually review money SQL, prose and business assumptions.')}
     write_json(args.summary,summary)
     write_json(args.output_dir/(args.mode+'_report.json'),{'summary':summary,'cases':reports})
