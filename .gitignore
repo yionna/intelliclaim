@@ -1,5 +1,6 @@
 # Assessment materials
 *.pdf
+!DESIGN.pdf
 *.duckdb
 *.duckdb.wal
 csv/
@@ -27,3 +28,7 @@ traces/
 
 # Internal AI development records
 docs/devlog
+
+# Submission bundles and private opt-in live evaluation outputs
+dist/
+evaluation/runs/

@@ -136,6 +136,7 @@ def answer_question(question, as_of, *, client=None, max_steps=None, timeout=Non
                     {"role": "user", "content": question}]
         total_calls, invalid_finals = 0, 0
         force_final = False
+        missing_final_retries = 0  # One corrective named request per invocation.
         trace("tool_result", name="agent_start", content={"ready": True})
         with request_limits(Limits(deadline=deadline)):
             for _ in range(steps):
@@ -162,16 +163,20 @@ def answer_question(question, as_of, *, client=None, max_steps=None, timeout=Non
                 if calls is not None and not isinstance(calls, list):
                     return failure("The model returned malformed tool calls.")
                 if not calls:
-                    if force_final:
-                        return failure("The model did not invoke the required final_answer tool.")
                     finish = getattr(client, "last_diagnostics", {}).get("finish_reason")
                     if finish in {"length", "content_filter"}:
                         return failure("The model stopped before providing a usable tool response.")
+                    correction = ""
+                    if force_final:
+                        if missing_final_retries >= 1:
+                            return failure("The model did not invoke the required final_answer tool.")
+                        missing_final_retries += 1
+                        correction = "The named request returned no native tool call. Make the required native call now. "
                     # Preserve public assistant history, but never treat prose or
                     # private reasoning as evidence or automatically execute it.
                     if content:
                         messages.append({"role": "assistant", "content": content})
-                    messages.append({"role": "user", "content": "Encode your completion using final_answer now. Use only executed result_ids and facts; the previous draft is unvalidated. If evidence is absent, use clarify, declined or unanswerable with empty result_ids. Required assumptions are attached by code."})
+                    messages.append({"role": "user", "content": correction + tools.finalization_guidance()})
                     force_final = True
                     continue
                 if len(calls)>8 or total_calls+len(calls)>48:
@@ -189,7 +194,9 @@ def answer_question(question, as_of, *, client=None, max_steps=None, timeout=Non
                         "name": call["function"]["name"], "arguments": call["function"]["arguments"]}})
                 if force_final and (len(normalized) != 1 or normalized[0]["function"]["name"] != "final_answer"):
                     return failure("The model did not honor the required final_answer tool choice.")
-                messages.append({"role": "assistant", "content": content, "tool_calls": normalized})
+                # Tool-only completions may omit content; some compatible APIs
+                # require a string on replay. Preserve every existing string.
+                messages.append({"role": "assistant", "content": "" if content is None else content, "tool_calls": normalized})
                 # An invalid final may need new SQL evidence. Restore investigation
                 # rather than locking all later turns to the final tool.
                 force_final = False
@@ -213,6 +220,10 @@ def answer_question(question, as_of, *, client=None, max_steps=None, timeout=Non
                             trace("tool_call", name="final_recovery", args={"invalid_attempts": invalid_finals})
                             trace("tool_result", name="final_recovery", content={"ok": False, "reason": "repair_limit"})
                             return failure("Final-answer repair limit reached before a validated answer was available.")
+                    if name == "final_answer" and result.get("issue", {}).get("code") in {
+                            "unsupported_date_role", "wrong_measure_kind", "unknown_reference"}:
+                        # This hint is outbound guidance only; do not log evidence aliases.
+                        result = {**result, "repair_hint": tools.finalization_guidance(result["issue"]["code"])}
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": to_json(result)})
         return failure("Iteration limit reached before a validated answer was available.")
     except (ModelError, DeadlineExceeded) as error:

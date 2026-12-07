@@ -99,11 +99,12 @@ class ProtocolTests(unittest.TestCase):
     def test_provider_ignoring_named_choice_stops_without_reusing_sql(self):
         result,client=self.result([call('report_claims',{'measures':['claim_count']}),
                                   {'role':'assistant','content':'Done.'},
-                                  {'role':'assistant','content':'Still no function call.'}])
+                                  {'role':'assistant','content':'Still no function call.'},
+                                  {'role':'assistant','content':'No call after correction either.'}])
         self.assertEqual(result['status'],'unanswerable')
         self.assertIn('required final_answer',result['answer'])
         self.assertEqual(result['tables'],[])
-        self.assertEqual(len(client.requests),3)
+        self.assertEqual(len(client.requests),4)
 
     def test_named_choice_cannot_silently_execute_another_tool(self):
         result,_=self.result([call('report_claims',{'measures':['claim_count']}),

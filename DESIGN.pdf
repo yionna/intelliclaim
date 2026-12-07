@@ -1,0 +1,128 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 3728 >>
+stream
+BT /F1 9.5 Tf 12.8 TL 42 800 Td
+(IntelliClaim - design and limitations) Tj
+T* () Tj
+T* (Architecture and tools) Tj
+T* () Tj
+T* (A bounded Chat Completions loop lets the LLM investigate before answering. There) Tj
+T* (is no question classifier or answer cache. Each invocation creates a new tool) Tj
+T* (router and result ledger; database path, endpoint, model and credentials come) Tj
+T* (from environment variables. The reporting reference date is a CLI parameter.) Tj
+T* () Tj
+T* (The tools are get_catalogue \(safe schema and grains\), run_sql \(flexible guarded) Tj
+T* (aggregate SELECT\), report_claims \(deterministic claims analytics\),) Tj
+T* (provider_inventory \(dimension inventory\), diagnosis_ranking \(distinct claim) Tj
+T* (memberships\), and final_answer \(validated delivery\). Semantic tools reduce the) Tj
+T* (LLM's responsibility for joins, currency conversion and aggregation; custom SQL) Tj
+T* (remains available for questions they do not cover.) Tj
+T* () Tj
+T* (Rules and wrong-but-plausible answers) Tj
+T* () Tj
+T* (EDA established that keys and intended relationships are not enforced.) Tj
+T* (docs/business_rules.md separates assignment rules, approved defaults and open) Tj
+T* (questions. Concise prompt guidance and deterministic semantic SQL implement these) Tj
+T* (rules; no retrieval framework is needed for this small, stable rule set.) Tj
+T* () Tj
+T* (Ordinary reports select the latest claim version across supplied loads before) Tj
+T* (filters. Approval requires approval timestamp presence and no void; rejection) Tj
+T* (does not negate approval. Visit-date windows use the supplied reference date.) Tj
+T* (Net SGD amounts divide claim_amt by each claim's stored positive rate. Safe) Tj
+T* (left joins preserve Unknown dimensions; typed lookups are normalized/deduplicated) Tj
+T* (with conflict checks. Child aggregation/EXISTS avoids fan-out. Repeated drug) Tj
+T* (lines remain; diagnosis memberships overlap and are explicitly non-additive.) Tj
+T* () Tj
+T* (Executed results enter a ledger with immutable tables, SQL, assumptions and typed) Tj
+T* (metric/scope metadata. Final calls select actual result IDs and cell descriptors;) Tj
+T* (code renders facts and checks numerical/date assertions. Missing cells, wrong) Tj
+T* (units/scopes and unsupported dates fail validation. A no-tool completion gets) Tj
+T* (named finalization and at most one corrective request; three invalid finals stop) Tj
+T* (the call. No prose or last-result fallback bypasses validation.) Tj
+T* () Tj
+T* (Security and operational limits) Tj
+T* () Tj
+T* (Both CLI SQL and agent SQL use the same read-only DuckDB connection and parsed) Tj
+T* (SELECT guard. Safe source projections and function/source restrictions prevent) Tj
+T* (direct and indirect diagnosis_note access, external reads and writes. User,) Tj
+T* (database and tool content remain untrusted; prompting is supplementary protection.) Tj
+T* (Errors expose only bounded allowlisted metadata. Credentials and private model) Tj
+T* (reasoning are never placed in trace output.) Tj
+T* () Tj
+T* (Implemented limits include 500 result rows / 128 KB, 10 seconds per SQL execution,) Tj
+T* (12 model steps and a 110-second overall deadline by default. HTTP body limits,) Tj
+T* (no redirects, bounded retries and a POSIX watchdog supplement these limits.) Tj
+T* (Production would additionally isolate execution and enforce CPU/RSS quotas; these) Tj
+T* (in-process controls are not a complete sandbox. Providers receive questions,) Tj
+T* (safe schema and aggregate results under their own retention policies.) Tj
+T* () Tj
+T* (Evaluation, assumptions and another week) Tj
+T* () Tj
+T* (evaluation/oracles.sql and expected_answers.json provide independent ground) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 1960 >>
+stream
+BT /F1 9.5 Tf 12.8 TL 42 800 Td
+(truth for five questions. One command rechecks SQL and reports retained historical) Tj
+T* (observations; opt-in live/replay modes evaluate the real CLI. Historical results) Tj
+T* (are not a current-model score. Original full-suite temporary artifacts were lost;) Tj
+T* (missing outcomes are explicitly unavailable. Offline mocks test implementation,) Tj
+T* (not live model quality. See evaluation/README.md for failures and reproduction.) Tj
+T* () Tj
+T* (Ask the owner about historical load snapshots, the intended rejection population,) Tj
+T* (missing references and overlapping diagnoses. Working defaults are latest supplied) Tj
+T* (loads, rejection timestamp presence, preserved Unknowns and disclosed overlapping) Tj
+T* (rankings. Custom SQL may satisfy safety while violating business semantics;) Tj
+T* (conservative prose validation can also reject correct wording. Native final-tool) Tj
+T* (adherence and non-answer delivery remain unreliable. Another week would focus on) Tj
+T* (held-out variations, clearer evidence-bound completion and policy outcomes, plus) Tj
+T* (production isolation-not increasing limits to conceal failures.) Tj
+T* () Tj
+T* (Models and AI usage) Tj
+T* () Tj
+T* (Human live testing used Cloudflare Workers AI @cf/openai/gpt-oss-120b; earlier) Tj
+T* (testing used Groq openai/gpt-oss-120b. These offered accessible hosted native) Tj
+T* (function calling. The provider/model are configurable. Prompts carry rules and) Tj
+T* (untrusted-data boundaries; temperature is omitted unless configured. No model) Tj
+T* (judge is used: SQL and explicit checks establish expectations. OpenAI Codex) Tj
+T* (assisted EDA, rule reconciliation, implementation, tests, debugging and writing;) Tj
+T* (the exact coding-assistant model was not recorded. The human supplied decisions,) Tj
+T* (approvals and live tests. No fresh authenticated or paid calls were made during) Tj
+T* (final submission preparation.) Tj
+ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000191 00000 n 
+0000000317 00000 n 
+0000004097 00000 n 
+0000004223 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+6235
+%%EOF

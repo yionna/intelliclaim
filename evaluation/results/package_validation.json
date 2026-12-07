@@ -1,0 +1,27 @@
+{
+  "zip_integrity": true,
+  "manifest_verified_files": 48,
+  "design_pages": 2,
+  "extracted_sql_checks": [
+    {
+      "expected_ok": true,
+      "actual_ok": true
+    },
+    {
+      "expected_ok": false,
+      "actual_ok": false
+    },
+    {
+      "expected_ok": false,
+      "actual_ok": false
+    },
+    {
+      "expected_ok": false,
+      "actual_ok": false
+    }
+  ],
+  "extracted_evaluation_reproduced": true,
+  "authenticated_calls": 0,
+  "final_archive_sha256": "f41f5a53bf18f917078d47fb4ead4046315990bda6880969c2059405a3e1e862",
+  "deterministic_rebuild_verified": true
+}

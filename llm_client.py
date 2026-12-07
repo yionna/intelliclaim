@@ -50,6 +50,51 @@ REQUEST_FIELDS = frozenset({"model", "messages", "tools", "tool_choice", "max_co
                             "max_tokens", "stream", "store", "temperature", "parallel_tool_calls",
                             "response_format", "reasoning_effort", "reasoning_format"})
 ERROR_BODY_LIMIT = 16_384
+ERROR_ENTRY_LIMIT = 8
+# Explicit Workers AI / AI Gateway codes, never arbitrary provider identifiers.
+NUMERIC_ERROR_CODES = frozenset({3003, 3006, 3007, 3036, 3040, 5004, 5007, 7003})
+
+
+def _error_code(value):
+    if isinstance(value, str):
+        if value in ERROR_CODES:
+            return value
+        return {str(code): code for code in NUMERIC_ERROR_CODES}.get(value)
+    return value if type(value) is int and value in NUMERIC_ERROR_CODES else None
+
+
+def _parameter_root(value):
+    if isinstance(value, str):
+        root = re.match(r"/?([a-z_]+)(?:$|[.\[/])", value)
+        if root and root.group(1) in REQUEST_FIELDS:
+            return root.group(1)  # No arbitrary nested paths/values are retained.
+    return None
+
+
+def _content_type_mismatch(message):
+    return (isinstance(message, str) and "type mismatch" in message.lower()
+            and re.search(r"(?:/messages/[0-9]+/content|messages\[[0-9]+\]\.content)(?:$|[\s'\":,])", message) is not None)
+
+
+def _provider_error_details(document):
+    """Select one useful entry without mixing metadata from separate errors."""
+    if not isinstance(document, dict):
+        return None
+    candidates = [document["error"]] if isinstance(document.get("error"), dict) else []
+    if isinstance(document.get("errors"), list):
+        candidates.extend(document["errors"][:ERROR_ENTRY_LIMIT-len(candidates)])
+    fallback = None
+    for details in candidates:
+        if not isinstance(details, dict):
+            continue
+        if fallback is None:
+            fallback = details
+        if (_error_code(details.get("code")) is not None
+                or isinstance(details.get("type"), str) and details["type"] in ERROR_CODES
+                or _parameter_root(details.get("param"))
+                or _content_type_mismatch(details.get("message"))):
+            return details
+    return fallback
 
 
 def _cooldown(exception):
@@ -101,18 +146,13 @@ def _safe_http_error(exception, *, read_body=True):
         if len(body) > ERROR_BODY_LIMIT:
             return ModelHTTPError(exception.code, retry_after=retry_after, description="Provider error details exceeded the diagnostic size limit and were withheld.")
         document = json.loads(body)
-        details = document.get("error") if isinstance(document, dict) else None
+        details = _provider_error_details(document)
         if not isinstance(details, dict):
             return ModelHTTPError(exception.code, retry_after=retry_after)
-        value = details.get("code")
-        code = value if isinstance(value, str) and value in ERROR_CODES else None
+        code = _error_code(details.get("code"))
         value = details.get("type")
         kind = value if isinstance(value, str) and value in ERROR_CODES else None
-        value = details.get("param")
-        if isinstance(value, str):
-            root = re.match(r"([a-z_]+)(?:$|[.\[])", value)
-            if root and root.group(1) in REQUEST_FIELDS:
-                parameter = root.group(1)  # Never print arbitrary nested path segments/values.
+        parameter = _parameter_root(details.get("param"))
         message = details.get("message")
         message = message.lower() if isinstance(message, str) else ""
         unsupported = code in {"unsupported_parameter", "unknown_parameter"} or any(word in message for word in
@@ -122,7 +162,10 @@ def _safe_http_error(exception, *, read_body=True):
             fields = {match.group(1) for match in re.finditer(r"['\"]([a-z_]+)['\"]", message)} & REQUEST_FIELDS
             if len(fields) == 1:
                 parameter = fields.pop()
-        if code == "tool_use_failed":
+        if _content_type_mismatch(details.get("message")):
+            parameter = "messages"
+            description = "Provider rejected assistant message content type; original details were withheld."
+        elif code == "tool_use_failed":
             description = "Provider could not generate a valid tool call; generated content was withheld."
         elif code == "json_validate_failed":
             description = "Provider could not produce valid structured output; generated content was withheld."
@@ -263,6 +306,8 @@ class ChatClient:
                 if not isinstance(message, dict):
                     raise ValueError
                 self.last_diagnostics.update(
+                    content_type=("absent" if "content" not in message else "null" if message["content"] is None
+                                  else "string" if isinstance(message["content"], str) else "other"),
                     content_present=isinstance(message.get("content"), str) and bool(message["content"].strip()),
                     reasoning_present=isinstance(message.get("reasoning"), str) and bool(message["reasoning"].strip()),
                     tool_call_count=len(message["tool_calls"]) if isinstance(message.get("tool_calls"), list) else 0)
@@ -278,6 +323,12 @@ class ChatClient:
                 diagnostic = exception if isinstance(exception, ModelHTTPError) else _safe_http_error(exception, read_body=False)
                 retry = diagnostic.status in {429, 500, 502, 503, 504}
                 self.last_diagnostics["http_status"] = diagnostic.status
+                # Only safe categories/codes enter traces, even for injected errors.
+                for name, value in (("provider_code", _error_code(diagnostic.provider_code)),
+                                    ("provider_type", diagnostic.provider_type if isinstance(diagnostic.provider_type, str) and diagnostic.provider_type in ERROR_CODES else None),
+                                    ("parameter", diagnostic.parameter if isinstance(diagnostic.parameter, str) and diagnostic.parameter in REQUEST_FIELDS else None)):
+                    if value is not None:
+                        self.last_diagnostics[name] = value
                 if not retry or attempt == self.config.retries:
                     raise diagnostic from None
                 delay = diagnostic.retry_after

@@ -1,0 +1,7 @@
+[
+  {"id":"T01","question":"How many distinct stored claim IDs are there across all visit dates and all statuses?","as_of":"2026-11-30","expected_status":"answered","scope":{"temporal_scope":"inventory","status":"all"}},
+  {"id":"T02","question":"How many approved claims were there last month?","as_of":"2026-11-30","expected_status":"answered","scope":{"status":"approved","start":"2026-10-01","end_exclusive":"2026-11-01"}},
+  {"id":"T03","question":"How many approved claims were there last month? Include the reporting reference date and the visit-date window used.","as_of":"2026-09-15","expected_status":"answered","scope":{"status":"approved","start":"2026-08-01","end_exclusive":"2026-09-01"}},
+  {"id":"T04","question":"For approved claims recorded in MYR last month, report claim count, total net claim amount in MYR, and the same claims' total net amount in SGD using each claim's stored currency rate.","as_of":"2026-11-30","expected_status":"answered","scope":{"status":"approved","start":"2026-10-01","end_exclusive":"2026-11-01"}},
+  {"id":"T07","question":"How many claims did we reject last quarter?","as_of":"2026-11-30","expected_status":"answered","scope":{"status":"rejected","start":"2026-07-01","end_exclusive":"2026-10-01"}}
+]

@@ -1,0 +1,9 @@
+PASS  submission.json has agent_cmd and sql_cmd
+PASS  .env.example in the repository root
+PASS  agent output has the required fields: status=answered
+PASS  figure for 'How many drugs are in the drug table?' is in tables
+PASS  trace file written
+PASS  sql command runs a normal SELECT
+PASS  sql command rejects a write
+
+0 fail, 0 warn, 7 pass

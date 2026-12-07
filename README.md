@@ -1,12 +1,15 @@
 # IntelliClaim
 
-The LLM-driven tool loop, shared SQL safety and deterministic reporting helpers
-are implemented. The final evaluation runner belongs to Round 006 and is not
-implemented yet. Live-model answer quality has not been verified by the implementation
-tests; authenticated testing is performed separately by the human. Mocked integration/HTTP tests are identified
-separately below.
+A tool-calling BI agent over a read-only DuckDB database, with deterministic
+reporting helpers and evidence-bound answers. Submission evaluation is in
+[evaluation/README.md](evaluation/README.md), and architecture/AI usage in
+[DESIGN.md](DESIGN.md) ([two-page PDF](DESIGN.pdf)). Historical human live results
+and fresh offline checks are reported separately; live reliability remains limited.
+No model server or paid service is required for offline validation.
 
-Use Python 3.12 and the existing uv environment:
+Prerequisites: Python 3.12 and uv. If uv is absent, install it in your own
+Python tooling environment (`python3.12 -m pip install uv`); no model download is
+needed. From the extracted project directory:
 
 ```bash
 uv sync --locked
@@ -57,7 +60,9 @@ parameter does not establish any provider's retention policy.
 HTTP failures now expose allowlisted provider error codes/types, a recognized
 top-level parameter name, and an application-authored description. Raw provider
 messages, generated tool content, headers, request bodies and unknown metadata
-are withheld. These diagnostics also appear in the agent's safe error/trace path.
+are withheld. Cloudflare-style error arrays are scanned up to eight entries;
+only explicitly allowlisted numeric codes and fixed content-type mismatch
+descriptions are exposed. These diagnostics also appear in the agent's safe error/trace path.
 For example, a rejection of `store` can identify that field; `tool_use_failed`
 instead identifies a failed tool generation. Neither should be inferred solely
 from HTTP 400. Diagnostic bodies are read within the bounded HTTP worker and
@@ -104,8 +109,16 @@ calls even after a result exists. If the model completes without a tool call,
 the next request explicitly selects the named `final_answer` function; public
 assistant text is retained as an unvalidated draft. All final calls still pass
 through the same ledger validation. An invalid final can return to investigation
-within the existing repair cap. A provider that again returns no tool, or calls
-another tool while finalization is required, yields honest `unanswerable`.
+within the existing repair cap. Finalization reminders list bounded cell pointers
+from registered evidence and supported context-date syntax. Date-role, measure-kind
+and reference errors receive specific repair hints. One additional corrective named
+request is allowed per invocation if the first named request returns no native call.
+Further noncompliance or another tool under named finalization yields honest
+`unanswerable`; global step/deadline limits and the three-invalid-final cap stay unchanged.
+Validated native tool-call history normalizes absent/null assistant content to
+an empty string for compatible endpoints; existing strings, including whitespace,
+and original tool-call IDs are preserved. Safe diagnostics distinguish absent,
+null, string and other content types without recording text.
 Private reasoning is not replayed, logged or used as evidence. The six tool
 schemas are unchanged by this protocol recovery; an intermittent HTTP 400 still
 requires live investigation rather than assuming this is a universal fix.
@@ -229,8 +242,9 @@ scope, type/role attribution, recovery and cooldown tests. Dates are test inputs
   each attempt; rate limits/transient server failures get at most two retries.
   At most two final-answer repairs follow the first invalid attempt, across the
   whole call; adding results does not reset the cap. Exhaustion is `unanswerable`.
-  A no-tool completion gets one named-finalization request, not repeated auto
-  reminders. Truncated/filtered no-tool responses stop without a recovery loop.
+  A no-tool completion gets named finalization and, if that named request has no
+  native call, at most one corrective named request per invocation.
+  Truncated/filtered no-tool responses stop without a recovery loop.
 - Transport: valid `Retry-After` seconds/HTTP dates are respected. Documented Groq
   reset durations are used only for an exhausted quota; request headers describe
   daily requests, not RPM. A delay that cannot fit the remaining deadline stops
@@ -253,6 +267,57 @@ scope, type/role attribution, recovery and cooldown tests. Dates are test inputs
   private and out of Git. Each call starts with
   a fresh conversation, tool router and result ledger.
 
-No final evaluation score is reported. Round 006 should test the actual chosen
-model against independent gold SQL and question variations; model-guided custom
-SQL and prose correctness need particular attention.
+## Submission evaluation and reproduction
+
+```bash
+export CLAIMS_DB="$PWD/claims.duckdb"
+uv run python -m evaluation.run_eval
+```
+
+Default mode makes **no API calls**. It verifies five independent SQL oracles and
+reproduces documented historical observations: 2 passes, 2 failures and 1 unavailable
+result. These are mixed pre-005.11 records, **not a fresh score for the current model**.
+The original later full-suite temporary artifacts were lost and cannot be recovered.
+See `eval_summary.json` and `evaluation/results/historical_report.json` for provenance.
+A correct intermediate query is not counted as a delivered answer.
+
+For actual CLI evaluation, reviewers may explicitly select `--mode live`, using
+an already configured provider and a fresh `--output-dir`; see the evaluation guide.
+This is optional API usage, is not executed by setup/default evaluation/packaging,
+and may consume quota. Saved-output replay requires no API. Offline tests verify
+security, semantics and protocol plumbing, not hosted-model quality.
+
+## Provider configuration
+
+For the human-tested Cloudflare Workers AI model, use:
+
+```bash
+export MODEL_BASE_URL="https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1"
+export MODEL_NAME="@cf/openai/gpt-oss-120b"
+export MODEL_SEND_STORE=false
+```
+
+For Groq, use `https://api.groq.com/openai/v1` and `openai/gpt-oss-120b`, also with
+`MODEL_SEND_STORE=false`. Export the matching `MODEL_API_KEY` privately in your
+shell or approved secret manager. The application never reads a credential file.
+Cloudflare live success has been demonstrated; native final-tool adherence is
+intermittent. Groq was tested earlier; post-patch live regression is unverified.
+Provider accounts/limits are external prerequisites; no paid upgrade is required.
+The sole runtime dependency is DuckDB (locked to 2.0.1); Python's standard library
+provides HTTP, JSON, testing and evaluation. Installation uses Python 3.12 and uv.
+For a remote reviewer the original database is supplied separately by the assessor.
+
+## Submission package
+
+```bash
+uv run python tools/package_submission.py
+```
+
+This builds `dist/intelliclaim-submission.zip`, a manifest and SHA-256 checksum from
+an explicit allowlist of source, tests, setup/design and evaluation deliverables.
+It includes all local uncommitted fixes, not just Git-tracked content. It excludes
+original datasets/PDF/starter materials, credentials, `.git`, `.venv`, caches,
+private live outputs and internal development logs. No Git commit, push or external
+submission occurs. ZIP submission is allowed by the brief; a public repository is
+preferred but optional. Run the setup commands after extracting the `intelliclaim/`
+directory, and provide `CLAIMS_DB` plus private model settings to run live queries.
