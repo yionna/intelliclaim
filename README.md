@@ -1,6 +1,6 @@
 # IntelliClaim
 
-An independent personal portfolio project: an LLM-powered BI agent that answers
+An LLM-powered BI agent that answers
 insurance-claims questions using read-only DuckDB SQL. Answers include executed
 SQL and reporting assumptions. The agent can also ask for clarification, decline
 a request or explain that it cannot answer.
