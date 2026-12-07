@@ -49,7 +49,7 @@ def design_pdf():
 
 def main():
     pages = design_pdf()
-    names = '''README.md DESIGN.md DESIGN.pdf AGENTS.md .env.example .gitignore
+    names = '''README.md DESIGN.md DESIGN.pdf LICENSE NOTICE THIRD_PARTY_NOTICES.md AGENTS.md .env.example .gitignore
         pyproject.toml uv.lock submission.json schema.sql eval_summary.json
         agent.py agent_tools.py answer_validation.py business_rules.py check_contract.py contract.py
         data_access.py evidence_dates.py llm_client.py run_agent.py run_sql.py runtime_limits.py

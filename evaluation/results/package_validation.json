@@ -1,6 +1,6 @@
 {
   "zip_integrity": true,
-  "manifest_verified_files": 54,
+  "manifest_verified_files": 56,
   "design_pages": 2,
   "extracted_sql_checks": [
     {
@@ -22,7 +22,7 @@
   ],
   "extracted_evaluation_reproduced": true,
   "authenticated_calls": 0,
-  "final_archive_sha256": "ff6478fd8bdb3cd63d1d4c912465259b7bfa7734414baa0a80109e1f7bb60e76",
+  "final_archive_sha256": "1bdfeb71bc57ff2e87e4a425970a9e55c8462dd1675fa0f8bd506029b7c53601",
   "deterministic_rebuild_verified": true,
   "documentation_refresh": {
     "readme_updated": true,
@@ -35,5 +35,10 @@
     "extracted_recorded_evaluation_reproduced": true,
     "original_raw_artifacts_excluded": true,
     "no_new_authenticated_calls": true
+  },
+  "licensing_refresh": {
+    "official_license_byte_identical": true,
+    "license_and_third_party_notices_packaged": true,
+    "evaluations_rerun": false
   }
 }

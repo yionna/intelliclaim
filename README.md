@@ -1,8 +1,9 @@
 # IntelliClaim
 
-An LLM-powered BI agent that answers insurance-claims questions using read-only
-DuckDB SQL. Answers include executed SQL and reporting assumptions. The agent
-can also ask for clarification, decline a request or explain that it cannot answer.
+An independent personal portfolio project: an LLM-powered BI agent that answers
+insurance-claims questions using read-only DuckDB SQL. Answers include executed
+SQL and reporting assumptions. The agent can also ask for clarification, decline
+a request or explain that it cannot answer.
 
 Follow the numbered steps below from the project root. **Steps 1–5 require no
 model API key and make no hosted-model calls.** Steps 6–7 configure and use a model.
@@ -56,7 +57,7 @@ export CLAIMS_DB="$PWD/claims.duckdb"
 ```
 
 If you do not see `Database found`, check the file's location/name before
-continuing. `CLAIMS_DB` must point to an existing file. Assessors may instead set
+continuing. `CLAIMS_DB` must point to an existing file. You may instead set
 it to another supplied database with the same schema; root placement is a setup
 convenience, not a path hard-coded in the agent.
 
@@ -239,8 +240,7 @@ tracing with `unset TRACE_FILE` when finished.
 
 ## 8. Prepare a submission ZIP, if needed
 
-A repository link is sufficient if you are submitting through Git. For the
-brief's permitted ZIP alternative:
+To create a portable source archive:
 
 ```bash
 uv run python tools/package_submission.py
@@ -253,7 +253,7 @@ Outputs:
 - `dist/SHA256SUMS.txt`
 
 The explicit allowlist includes source, tests, setup/design and evaluation files,
-including local uncommitted changes. It excludes original database/CSV/assessment
+including local uncommitted changes. It excludes external database/CSV/reference
 materials, private configuration, `.git`, `.venv`, caches, live traces and internal
 development logs. Packaging makes no API call and does not commit, push or submit
 anything. ZIP recipients must complete step 2 using the separately supplied DB.
@@ -294,3 +294,18 @@ production CPU/RSS sandbox. Model providers apply their own data-retention polic
 The production agent dynamically selects catalogue, guarded SQL, reporting and
 final-answer tools; it has no fixed question classifier or answer cache. See the
 design note for implementation details.
+
+## Licensing
+
+Original contributions to this independent personal portfolio project are licensed
+under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+
+Copyright © 2026 [yionna](https://github.com/yionna), for original contributions over which I hold copyright.
+
+Commercial use outside the permissions granted by the licence requires separate
+written permission. See [NOTICE](NOTICE) for the required attribution.
+
+This notice does not claim ownership of third-party materials or externally
+supplied code. Those components remain subject to their respective licences and
+existing obligations; this project's licence does not replace them. See
+[Third-party notices](THIRD_PARTY_NOTICES.md) for scope and attribution.
